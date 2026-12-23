@@ -1,32 +1,52 @@
 import json
+import logging
 import os
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import streamlit as st
 from dotenv import load_dotenv
 from langchain_upstage import ChatUpstage
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from state import ChatState, RecommendedCourse
+from state import ChatState, EnrollmentGuide, RecommendedCourse
+from tools import REQUIRED_FIELDS, parse_course_file, search_courses as vector_search
 
 
 ROOT = Path(__file__).resolve().parent
+logger = logging.getLogger(__name__)
+SEOUL_DISTRICTS = (
+    "영등포구", "동대문구", "서대문구", "종로구", "중구", "용산구", "성동구",
+    "광진구", "중랑구", "성북구", "강북구", "도봉구", "노원구", "은평구",
+    "마포구", "양천구", "강서구", "구로구", "금천구", "동작구", "관악구",
+    "서초구", "강남구", "송파구", "강동구",
+)
 
 
-def create_model() -> ChatUpstage:
-    """각 노드에서 같은 환경 설정으로 모델을 만든다."""
+def load_service_settings() -> None:
+    """로컬과 Streamlit 배포 환경에서 동일한 이름으로 설정을 읽는다."""
     # 로컬에 파일이 있을 때만 환경 변수를 불러온다.
     env_file = ROOT / ".env"
     if env_file.is_file():
         load_dotenv(env_file)
+    for name in ("UPSTAGE_API_KEY", "UPSTAGE_MODEL", "SUPABASE_DB_URL"):
+        if os.getenv(name):
+            continue
+        try:
+            value = st.secrets[name]
+        except (KeyError, FileNotFoundError):
+            continue
+        if value:
+            os.environ[name] = str(value)
+
+
+def create_model() -> ChatUpstage:
+    """각 노드에서 같은 환경 설정으로 모델을 만든다."""
+    load_service_settings()
     api_key = os.getenv("UPSTAGE_API_KEY")
     if not api_key:
-        try:
-            api_key = st.secrets["UPSTAGE_API_KEY"]
-        except (KeyError, FileNotFoundError):
-            raise ValueError("UPSTAGE_API_KEY 환경 변수 또는 Streamlit Secrets 설정이 필요합니다.") from None
-
+        raise ValueError("UPSTAGE_API_KEY 환경 변수 또는 Streamlit Secrets 설정이 필요합니다.")
     return ChatUpstage(
         model=os.getenv("UPSTAGE_MODEL", "solar-pro-4"),
         api_key=api_key,
@@ -53,15 +73,65 @@ def classify_question(state: ChatState) -> dict[str, str]:
     return {"intent": intent}
 
 
+def _parse_search_result(text: str) -> list[dict[str, str]]:
+    if text.strip() == "조건에 맞는 강좌를 문서에서 찾지 못했습니다.":
+        return []
+
+    courses = []
+    for block in text.strip().split("\n\n---\n\n"):
+        course = {}
+        for line in block.splitlines():
+            field, separator, value = line.partition(": ")
+            if not separator:
+                continue
+            course["source" if field == "출처" else field] = value
+        if not set(REQUIRED_FIELDS).issubset(course) or not re.fullmatch(
+            r"\[문단 [1-9]\d*\]", course.get("source", "")
+        ):
+            raise ValueError("강좌 검색 도구의 응답 형식이 올바르지 않습니다.")
+        courses.append(course)
+    return courses
+
+
 def search_courses(state: ChatState) -> dict:
-    """강좌 검색 노드. 이후 검색 담당자의 RAG 함수를 여기서 호출한다."""
-    # 다음 연결 단계에서 state의 질문과 지역을 RAG 검색 함수에 전달한다.
-    # 현재는 빈 목록을 반환하되, 실제 검색 결과가 없다는 뜻으로 사용하지 않는다.
-    # 실제 검색이 완료되면 search_status를 '검색 완료'로 반환하도록 연결한다.
-    return {
-        "courses": [],
-        "search_status": "검색 도구 연결 대기",
-    }
+    """팀의 벡터 검색 도구를 호출하고 검색 결과를 State에 담는다."""
+    question = state["question"].strip()
+    named_district = next((name for name in SEOUL_DISTRICTS if name in question), None)
+    district = named_district or state["district"]
+    if district in SEOUL_DISTRICTS and district != "광진구":
+        return {
+            "courses": [], "called_tools": [], "search_status": "지역 자료 없음",
+            "answer": f"{district} 강좌 자료는 아직 수록되지 않았어요. 해당 구청의 공식 강좌 안내에서 확인해 주세요.",
+        }
+
+    load_service_settings()
+    if not os.getenv("SUPABASE_DB_URL"):
+        return {
+            "courses": [], "called_tools": [], "search_status": "검색 실패",
+            "answer": "강좌 검색에 필요한 데이터베이스 연결 설정을 확인해 주세요.",
+        }
+
+    called_tools = []
+    try:
+        areas = {row["지역"] for row in parse_course_file()}
+        named_area = next((name for name in sorted(areas) if name in question), None)
+        if named_district and not named_area:
+            district = named_district
+        elif named_area:
+            district = named_area
+        # 벡터 저장소의 district는 자치구가 아닌 동 이름이다.
+        area_filter = district if district in areas else None
+        called_tools.append("강좌 검색 도구")
+        result = vector_search.invoke({"query": question, "district": area_filter, "limit": 3})
+        courses = _parse_search_result(result)
+    except Exception as error:
+        logger.warning("강좌 검색 실패: %s", type(error).__name__)
+        return {
+            "courses": [], "called_tools": called_tools, "search_status": "검색 실패",
+            "answer": "강좌 검색 자료를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
+        }
+
+    return {"courses": courses, "district": district, "called_tools": called_tools, "search_status": "검색 완료"}
 
 
 class EvidenceResult(BaseModel):
@@ -185,6 +255,96 @@ def compare_and_recommend(state: ChatState) -> dict:
         candidate = candidates[choice.course_index - 1]
         selected.append({"course": candidate["course"], "reason": choice.reason, "source": candidate["source"]})
     return {"recommendations": selected, "recommendation_message": decision.message}
+
+
+ENROLLMENT_FIELDS = {
+    "운영 기관": ("기관명",),
+    "지역": ("지역",),
+    "모집 기간": ("모집기간", "접수기간"),
+    "모집 시작 일시": ("모집시작일시",),
+    "모집 요건": ("모집요건", "신청자격", "모집대상", "수강대상"),
+    "정원": ("정원",),
+    "신청 방법": ("신청방법",),
+    "교육 기간": ("교육기간",),
+    "운영 시간": ("운영시간",),
+    "수강료": ("수강료",),
+    "강의실": ("강의실",),
+}
+GWANGJIN_PROGRAMS_URL = "https://www.gwangjin.go.kr/atdrc/pgm/jachi/list.do?menuNo=1200005"
+ENROLLMENT_NOTICES = ROOT / "data" / "gwangjin_enrollment_notices.json"
+
+
+def _course_value(course: dict[str, str], keys: tuple[str, ...]) -> str:
+    for key in keys:
+        value = (course.get(key) or "").strip()
+        if value and value not in {"-", "미정", "미기재", "정보 없음"}:
+            return value
+    return ""
+
+
+def _application_url(course: dict[str, str]) -> str | None:
+    url = _course_value(course, ("신청페이지", "신청페이지주소", "신청URL"))
+    if any(char.isspace() for char in url):
+        return None
+    try:
+        address = urlsplit(url)
+    except ValueError:
+        return None
+    if address.scheme in {"https", "http"} and address.hostname and address.username is None:
+        return url
+    return None
+
+
+def guide_enrollment(state: ChatState) -> dict[str, list[EnrollmentGuide]]:
+    """추천한 강좌의 원본 자료에서 모집·신청 정보를 정리한다."""
+    guides: list[EnrollmentGuide] = []
+    notices = json.loads(ENROLLMENT_NOTICES.read_text(encoding="utf-8"))
+    notices_by_course = {
+        (notice["region"], notice["course_name"], notice["education_period"], notice["schedule"]): (number, notice)
+        for number, notice in enumerate(notices, start=1)
+    }
+    for recommendation in state.get("recommendations", []):
+        course = recommendation["course"]
+        details = {}
+        for label, keys in ENROLLMENT_FIELDS.items():
+            value = _course_value(course, keys)
+            if value:
+                details[label] = value
+
+        url = _application_url(course)
+        course_key = (
+            course.get("지역"), course.get("강좌명"), course.get("교육기간"), course.get("운영시간"),
+        )
+        matched = notices_by_course.get(course_key)
+        if matched:
+            number, notice = matched
+            details["모집 기간"] = notice["application_period"]
+            details["모집 요건"] = notice["eligibility"]
+            details["신청 방법"] = notice["method"]
+            if notice.get("official_fee") and notice["official_fee"] != course.get("수강료"):
+                official_fee = int(notice["official_fee"])
+                details["공고 수강료"] = f"{official_fee:,}원. 검색 자료의 수강료와 달라 신청 전에 확인해 주세요."
+        missing_fields = [
+            label for label in ("모집 기간", "모집 요건", "신청 방법")
+            if label not in details
+        ]
+        if url is None and not matched:
+            missing_fields.append("신청 페이지")
+
+        guide: EnrollmentGuide = {
+            "course_name": _course_value(course, ("강좌명",)) or "강좌",
+            "source": recommendation["source"],
+            "details": details,
+            "application_url": url,
+            "missing_fields": missing_fields,
+        }
+        if matched:
+            guide["notice_url"] = notice["url"]
+            guide["notice_source"] = f"광진구 공식 모집 공고 [문단 {number}]"
+        elif missing_fields:
+            guide["programs_url"] = GWANGJIN_PROGRAMS_URL
+        guides.append(guide)
+    return {"enrollment_guides": guides}
 
 
 def no_matching_evidence(state: ChatState) -> dict[str, str]:

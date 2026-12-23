@@ -1,6 +1,7 @@
 """광진구 강좌 신청 달력을 Streamlit에서 표시한다."""
 
 import json
+import logging
 import os
 from base64 import b64encode
 from pathlib import Path
@@ -8,15 +9,16 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 import streamlit as st
 
-from dotenv import load_dotenv
-
 from chat_store import ChatStoreError, delete_conversation, load_history, save_turn
+from graph import graph
+from nodes import load_service_settings
+from state import ChatState
 from tools import parse_course_file
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = ROOT / "mockup"
 CATEGORY_LABELS = {"건강/운동": "운동", "외국어": "어학"}
-PROMPT: str = """"""
+logger = logging.getLogger(__name__)
 
 
 def build_page(records: list[dict[str, str]]) -> str:
@@ -54,7 +56,9 @@ def handle_history_request(db_url: str, request: dict) -> dict:
         # 화면의 대화 번호를 DB 삭제 권한으로 쓰지 않도록 서버가 별도 번호를 발급한다.
         conversations = st.session_state.setdefault("conversation_ids", {})
         if entry["operation"] == "restore":
-            rows = load_history(db_url)
+            # 현재 브라우저에 기록된 대화만 복원한다.
+            keys = {str(UUID(key)) for key in entry["keys"]}
+            rows = [row for row in load_history(db_url) if row["conversationId"] in keys] if keys else []
             for row in rows:
                 conversations[row["conversationId"]] = row.pop("db_id")
             reply["turns"] = rows
@@ -78,6 +82,69 @@ def handle_history_request(db_url: str, request: dict) -> dict:
     return reply
 
 
+def run_course_question(entry: dict) -> dict:
+    """질문 한 건을 그래프에서 실행하고 사용자에게 보여 줄 응답을 만든다."""
+    question = entry.get("question")
+    if not isinstance(question, str) or not question.strip():
+        return {"error": "질문을 입력해 주세요."}
+    question = question.strip()
+    if len(question) > 1000:
+        return {"error": "질문은 1,000자 이내로 입력해 주세요."}
+
+    district = entry.get("district")
+    state: ChatState = {
+        "question": question,
+        "gender": "선택 안 함",
+        "age_group": "선택 안 함",
+        "city": "서울특별시",
+        "district": district[:30].strip() if isinstance(district, str) and district.strip() else "광진구",
+    }
+    visited = []
+    try:
+        for update in graph.stream(state, stream_mode="updates"):
+            for node, changes in update.items():
+                state.update(changes)
+                visited.append(node)
+    except Exception as error:
+        logger.warning("강좌 질문 처리 실패: %s", type(error).__name__)
+        return {"error": "강좌 질문을 처리하지 못했어요. 모델 연결 상태를 확인하고 다시 시도해 주세요."}
+
+    sections = []
+    links = []
+    if state.get("answer"):
+        sections.append(state["answer"])
+    if state.get("recommendation_message"):
+        sections.append(state["recommendation_message"])
+    for number, guide in enumerate(state.get("enrollment_guides", []), start=1):
+        recommendation = state["recommendations"][number - 1]
+        lines = [
+            f"{number}. {guide['course_name']} {guide['source']}",
+            f"추천 이유 · {recommendation['reason']}",
+            "모집·신청 안내",
+        ]
+        lines.extend(f"{label} · {value}" for label, value in guide["details"].items())
+        if guide["application_url"]:
+            links.append({"label": f"{guide['course_name']} 신청 페이지", "url": guide["application_url"]})
+        if guide.get("notice_url"):
+            lines.append(f"공식 모집 정보 출처 · {guide['notice_source']}")
+            links.append({"label": f"{guide['course_name']} 공식 모집 공고", "url": guide["notice_url"]})
+        if guide.get("programs_url"):
+            links.append({"label": f"{guide['course_name']} 확인처 · 광진구 자치회관 프로그램 신청 목록", "url": guide["programs_url"]})
+        if guide["missing_fields"]:
+            missing = ", ".join(guide["missing_fields"])
+            lines.append(f"{missing} 정보는 자료에서 찾지 못했어요. 해당 기관의 공식 강좌 안내 페이지에서 확인해 주세요.")
+        sections.append("\n".join(lines))
+
+    if not sections and state.get("intent") == "알림 등록 요청":
+        sections.append("모집 알림 등록 기능을 준비 중이에요. 모집 일정은 공식 강좌 안내 페이지에서 확인해 주세요.")
+    return {
+        "text": "\n\n".join(sections),
+        "links": links,
+        "visited_nodes": visited,
+        "called_tools": state.get("called_tools", []),
+    }
+
+
 def main() -> None:
     """Streamlit 앱을 설정하고 강좌 달력을 표시한다."""
     st.set_page_config(page_title="동네배움 | 서울 강좌 상담", layout="wide")
@@ -88,24 +155,30 @@ def main() -> None:
     [data-testid="stMainBlockContainer"] iframe {display: block; height: 100dvh !important;}
     </style>
     """)
-    if (ROOT / ".env").is_file():
-        load_dotenv(ROOT / ".env", override=False)
+    load_service_settings()
     db_url = os.getenv("SUPABASE_DB_URL")
     page = build_page(parse_course_file())
-    if not db_url:
-        st.iframe(page, alt="동네배움 서울 강좌 상담")
-        return
+    if db_url:
+        page = page.replace("<body>", "<body data-log-turns>", 1)
 
     component = st.components.v2.component(
         "course_chat", js=(ASSETS / "chat_bridge.js").read_text(encoding="utf-8")
     )
-    reply = st.session_state.get("history_reply", {})
+    reply = st.session_state.get("chat_reply", {})
     result = component(
-        key="course_chat", data={"page": page.replace("<body>", "<body data-log-turns>", 1), "reply": reply},
+        key="course_chat", data={"page": page, "reply": reply, "history": bool(db_url)},
         on_request_change=lambda: None,
     )
     if result.request and result.request.get("id") != reply.get("id"):
-        st.session_state.history_reply = handle_history_request(db_url, result.request)
+        request = result.request
+        entry = request.get("entry", {})
+        if entry.get("operation") == "ask":
+            response = run_course_question(entry)
+        elif db_url:
+            response = handle_history_request(db_url, request)
+        else:
+            response = {"error": "대화 기록 저장이 연결되지 않았어요."}
+        st.session_state.chat_reply = {**response, "id": request["id"]}
         st.rerun()
 
 
