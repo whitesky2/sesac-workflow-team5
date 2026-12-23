@@ -206,6 +206,9 @@ form:focus-within {outline:2px solid #5787ae;outline-offset:1px}
   .example {font-size:14px;gap:8px;padding:12px}
   .composer {padding-bottom:max(10px,env(safe-area-inset-bottom))}
 }
+.history-row {display:flex;align-items:center}.history-row .history-entry {min-width:0;flex:1}.history-delete {font-size:13px;padding:8px 6px}
+#history-status {font-size:13px;line-height:1.5;margin:0 12px;color:#fff}
+#history-retry[hidden] {display:none}
 </style>
 </head>
 <body>
@@ -215,6 +218,8 @@ form:focus-within {outline:2px solid #5787ae;outline-offset:1px}
 <button class="home-nav" id="home-nav" aria-current="page"><span data-icon="home"></span>홈</button>
 <button class="new" id="new"><span data-icon="plus"></span>새 채팅</button>
 <h2 class="sidebar-title">지난 채팅</h2><nav id="history" aria-label="지난 채팅 목록"></nav>
+<div role="status" id="history-status">지난 채팅은 이 브라우저에 저장돼요.</div>
+<button class="saved" id="history-retry" hidden>다시 시도</button>
 <div class="side-bottom"><button class="saved" id="saved"><span data-icon="bookmark"></span>관심 강좌 <span class="pill" id="saved-count">0</span></button></div></aside>
 <main><header class="top"><button class="mobile-menu" aria-label="신청 일정과 지난 채팅 열기" aria-expanded="false"><span data-icon="menu"></span></button><span id="page-icon" data-icon="home"></span><h1 id="page-title">홈</h1></header>
 <section id="home-view" class="scroller" aria-label="신청 일정 홈"><div class="home-content">
@@ -225,6 +230,12 @@ form:focus-within {outline:2px solid #5787ae;outline-offset:1px}
 <section id="chat-view" hidden class="scroller" aria-label="상담 대화"><div id="thread" class="thread column" role="log" aria-live="polite"></div></section>
 <footer id="chat-composer" hidden class="composer"><div class="column"><form id="form"><input id="question" aria-label="메시지" autocomplete="off" placeholder="광진구 사는 28살이야 요가수업을 듣고싶어"><button class="send" aria-label="메시지 보내기"><span data-icon="send"></span></button></form></div></footer></main>
 </div>
+<dialog id="delete-dialog" aria-labelledby="delete-title">
+  <h2 id="delete-title">대화를 삭제할까요?</h2>
+  <p id="delete-description"></p>
+  <form method="dialog"><button class="action" value="cancel" autofocus>취소</button>
+  <button class="action" value="delete">삭제</button></form>
+</dialog>
 <dialog id="modal" aria-labelledby="saved-title"><div class="dialog-title"><h2 id="saved-title">관심 강좌</h2><button class="close" aria-label="닫기">✕</button></div><div id="saved-list"></div></dialog>
 <template id="welcome">
   <div class="welcome">

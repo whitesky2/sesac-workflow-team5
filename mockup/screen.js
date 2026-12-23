@@ -49,6 +49,185 @@ let chat;
 let schedulePage = 0;
 const schedulesPerPage = 3;
 
+let sendEntryToServer;
+let writingHistory = false;
+const pendingEntries = [];
+
+// 이 앱에서 연 대화별로 보관한다. 방문자 공통 식별자는 만들지 않는다.
+const historyPrefix = "sesac.course-chat.v1:";
+const knownTurns = new Map();
+let browserStorageAvailable = true;
+
+function cacheEntry(entry, synced) {
+  try {
+    localStorage.setItem(historyPrefix + (entry.turnId || entry.conversationId + ":delete"),
+      JSON.stringify({entry, synced}));
+  } catch {
+    browserStorageAvailable = false;
+  }
+}
+
+function appendStoredTurn(entry) {
+  const previous = knownTurns.get(entry.turnId);
+  if (previous && previous.number === entry.number) return;
+  knownTurns.set(entry.turnId, entry);
+  let item = chats.find(c => c.id === entry.conversationId);
+  if (!item) {
+    item = newChat(entry.conversationId);
+    chats.unshift(item);
+  }
+  item.turnNumber = Math.max(item.turnNumber, entry.number);
+  const turns = [...knownTurns.values()].filter(t => t.conversationId === item.id)
+    .sort((a,b) => a.number-b.number);
+  item.messages = turns.flatMap(t => t.messages).map(m =>
+    m.role === "user" ? {role:"user",text:m.text} : {role:"bot",html:"<p>"+escapeText(m.text)+"</p>"}
+  );
+  item.title = item.messages.find(m => m.role === "user")?.text || "강좌 상담";
+}
+
+function restoreBrowserHistory() {
+  try {
+    const records = [];
+    for (let i=0; i<localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(historyPrefix)) continue;
+      const record = JSON.parse(localStorage.getItem(key));
+      if (record?.entry) records.push(record);
+    }
+    const deleted = new Set(records.filter(r => r.entry.operation === "delete").map(r=>r.entry.conversationId));
+    records.sort((a,b) => (a.entry.createdAt || 0) - (b.entry.createdAt || 0) || a.entry.number-b.entry.number);
+    for (const {entry,synced} of records) {
+      if (entry.operation === "save" && deleted.has(entry.conversationId)) {
+        knownTurns.set(entry.turnId, entry);
+        continue;
+      }
+      if (entry.operation === "save") appendStoredTurn(entry);
+      else if (entry.operation !== "delete") continue;
+      if (!synced) pendingEntries.push(entry);
+    }
+  } catch {
+    browserStorageAvailable = false;
+  }
+}
+
+function connectHistory(sendEntry) {
+  sendEntryToServer = sendEntry;
+  const keys = [...new Set([...knownTurns.values(), ...pendingEntries].map(entry => entry.conversationId))];
+  pendingEntries.unshift({operation:"restore", keys});
+  flushEntries();
+}
+
+async function flushEntries() {
+  if (!sendEntryToServer || writingHistory || !pendingEntries.length) return;
+  writingHistory = true;
+  el("history-retry").hidden = true;
+
+  try {
+    while (pendingEntries.length) {
+      const entry = pendingEntries[0];
+      const labels = {save:"대화를 저장하고 있어요.", delete:"대화를 삭제하고 있어요.", restore:"지난 채팅을 불러오고 있어요."};
+      el("history-status").textContent = labels[entry.operation];
+      try {
+        const rows = await sendEntryToServer(entry);
+        if (entry.operation === "restore") {
+          const found = new Set(rows.map(row => row.conversationId));
+          for (const id of entry.keys) {
+            if (!found.has(id) && !pendingEntries.some(e => e.conversationId === id)) removeChat(id);
+          }
+          for (const row of rows) {
+            if (pendingEntries.some(e=>e.operation==="delete" && e.conversationId===row.conversationId)) continue;
+            const turn = {...knownTurns.get(row.turnId), ...row, operation:"save"};
+            appendStoredTurn(turn);
+            cacheEntry(turn, true);
+          }
+          render();
+        } else if (entry.operation === "delete") {
+          removeChat(entry.conversationId);
+        } else if (pendingEntries.includes(entry)) {
+          cacheEntry(entry, true);
+        }
+      } catch (error) {
+        if (pendingEntries.includes(entry)) throw error;
+      }
+      const index = pendingEntries.indexOf(entry);
+      if (index >= 0) pendingEntries.splice(index,1);
+    }
+    el("history-status").textContent = browserStorageAvailable ? "" : "브라우저가 지난 채팅을 기억할 수 없어요.";
+  } catch (error) {
+    el("history-status").textContent = error.message;
+    el("history-retry").hidden = false;
+  } finally {
+    writingHistory = false;
+  }
+}
+
+function recordTurn(firstMessage) {
+  const bubbles = el("thread").querySelectorAll(".msg .bubble, .msg .reply");
+  const messages = chat.messages.slice(firstMessage).map((message, offset) =>
+    message.role === "user"
+      ? {role:"user", text:message.text}
+      : {role:"assistant", text:bubbles[firstMessage + offset].innerText}
+  );
+  const entry = {
+    operation:"save", conversationId:chat.id, createdAt:Date.now(),
+    turnId:firstMessage === 0 ? chat.id : crypto.randomUUID(),
+    number:++chat.turnNumber,
+    messages
+  };
+  knownTurns.set(entry.turnId, entry);
+  cacheEntry(entry, false);
+  if (document.body.hasAttribute("data-log-turns")) {
+    pendingEntries.push(entry);
+    flushEntries();
+  } else if (!browserStorageAvailable) {
+    el("history-status").textContent = "브라우저가 지난 채팅을 기억할 수 없어요.";
+  }
+}
+
+function confirmRemoval(item) {
+  if (!item || item.deleting) return;
+  const dialog = el("delete-dialog");
+  dialog.dataset.chatId = item.id;
+  dialog.returnValue = "cancel";
+  el("delete-description").textContent = "‘" + item.title + "’의 질문과 답변을 모두 삭제합니다.";
+  dialog.showModal();
+}
+
+function removeChat(id) {
+  for (const [turnId,entry] of knownTurns) {
+    if (entry.conversationId !== id) continue;
+    knownTurns.delete(turnId);
+    try {localStorage.removeItem(historyPrefix+turnId);} catch {browserStorageAvailable=false;}
+  }
+  try {localStorage.removeItem(historyPrefix+id+":delete");} catch {browserStorageAvailable=false;}
+  const index = chats.findIndex(item => item.id === id);
+  if (index < 0) return;
+  const [removed] = chats.splice(index, 1);
+  if (removed === chat) {
+    chat = chats[0];
+    if (!chat) {startChat(); return;}
+  }
+  render();
+}
+
+el("delete-dialog").addEventListener("close", e => {
+  const dialog = e.target;
+  if (dialog.returnValue !== "delete") return;
+  const id = dialog.dataset.chatId;
+  const item = chats.find(c => c.id === id);
+  if (!item || item.deleting) return;
+  if (!document.body.hasAttribute("data-log-turns")) {removeChat(id); return;}
+  item.deleting = true;
+  // 이미 전송한 저장은 끝날 때까지 기다리고, 아직 보내지 않은 문답은 삭제로 대체한다.
+  for (let i = pendingEntries.length - 1; i >= 0; i--) {
+    if (pendingEntries[i].conversationId === id) pendingEntries.splice(i, 1);
+  }
+  const deletion = {operation:"delete", conversationId:id};
+  cacheEntry(deletion, false);
+  pendingEntries.unshift(deletion);
+  flushEntries();
+});
+
 function openOn(date) {
   return courses.filter(c => {
     const [start, end] = c.enrol.split("~");
@@ -168,7 +347,7 @@ function render() {
   if (empty) {
     thread.querySelector("#welcome-courses").innerHTML = courseRows(welcomeCourses(6), 0, false, true);
   }
-  el("history").innerHTML = chats.map((c,i)=>!c.messages.length ? "" : '<button class="history-entry" data-chat="'+i+'" aria-current="'+(c===chat)+'">'+icon("chat")+'<span>'+escapeText(c.title)+'</span></button>').join("") || '<p class="history-empty">질문하면 이곳에 대화가 쌓여요.</p>';
+  el("history").innerHTML = chats.map((c,i)=>!c.messages.length ? "" : '<div class="history-row"><button class="history-entry" data-chat="'+i+'" aria-current="'+(c===chat)+'">'+icon("chat")+'<span>'+escapeText(c.title)+'</span></button><button class="history-delete" data-delete-chat="'+i+'" aria-label="'+escapeText(c.title)+' 대화 삭제">삭제</button></div>').join("") || '<p class="history-empty">질문하면 이곳에 대화가 쌓여요.</p>';
   // 이전 답변의 상대 번호는 새 검색 결과를 가리키지 않도록 합니다.
   const replies = thread.querySelectorAll(".msg");
   replies.forEach((item, index) => {
@@ -188,9 +367,12 @@ function render() {
   const view = thread.parentElement;
   view.scrollTop = empty ? 0 : view.scrollHeight;
 }
+function newChat(id) {
+  return {id,turnNumber:0,title:"강좌 상담",region:"",age:null,deferred:null,messages:[],pool:[],shown:[],selected:null,pending:""};
+}
 function startChat() {
   if(!chat || chat.messages.length) {
-    chat={title:"강좌 상담",region:"",age:null,deferred:null,messages:[],pool:[],shown:[],selected:null,pending:""};
+    chat=newChat(crypto.randomUUID());
     chats.unshift(chat);
   }
   el("question").value=""; showPage(false); render();
@@ -456,17 +638,15 @@ function collectProfile(text, action) {
     chat.title=chat.region+" 강좌 상담";
   }
 }
-function turn(text, action) {
-  if(!text.trim()) return;
-  if(!chat.messages.length && !action) chat.messages.push({role:"bot",html:profileQuestion()});
+function turn(text) {
+  if(!text.trim() || chat.deleting) return;
+  const firstMessage = chat.messages.length;
+  if (!firstMessage) chat.title = text;
+  // LLM 연결 전에는 사용자 입력만 대화 기록에 남긴다.
   chat.messages.push({role:"user",text});
   showPage(false);
-  if(!profileReady()) collectProfile(text,action);
-  else {
-    if(chat.title===chat.region+" 강좌 상담") chat.title=text;
-    if(action) action(); else respond(text);
-  }
   el("question").value="";render();
+  recordTurn(firstMessage);
 }
 function showSaved() {
   el("saved-list").innerHTML=[...saved].map(id=>{
@@ -478,21 +658,20 @@ function showSaved() {
 el("form").onsubmit=e=>{e.preventDefault();turn(el("question").value.trim());};
 document.addEventListener("click",e=>{
   const b=e.target.closest("button");if(!b) return;
+  if (b.id === "history-retry") {flushEntries(); return;}
+  if (b.hasAttribute("data-delete-chat")) {confirmRemoval(chats[Number(b.dataset.deleteChat)]); return;}
   if(b.dataset.ask) turn(b.dataset.ask);
   else if(b.dataset.detail) {
     const c=byId(b.dataset.detail);
     if(el("modal").open) el("modal").close();
     if(!el("home-view").hidden) startChat();
-    const mode=chat.pending||"detail";
-    turn(c.area+" "+c.name+" "+(mode==="alert"?"모집 알림 확인":"자세히 알려줘"),()=>showDetails(c,mode));
+    turn(c.area+" "+c.name+" 자세히 알려줘");
   } else if(b.dataset.alert) {
-    const c=byId(b.dataset.alert);turn(c.name+" 모집 알림 확인해줘",()=>showDetails(c,"alert"));
+    const c=byId(b.dataset.alert);turn(c.name+" 모집 알림 확인해줘");
   } else if(b.dataset.save) {
     const id=Number(b.dataset.save), remove=saved.has(id), c=byId(id);
     if(remove) saved.delete(id);else saved.add(id);
-    turn(c.name+(remove?" 관심 해제":" 관심 강좌에 저장해줘"),()=>{
-      reply('<p>'+escapeText(c.name)+(remove?' 강좌를 관심 목록에서 해제했어요.':' 강좌를 관심 목록에 저장했어요. 이 화면을 열어 둔 동안 확인할 수 있어요.')+'</p>',["이전 대화 확인","답변 생성"]);
-    });
+    turn(c.name+(remove?" 관심 해제":" 관심 강좌에 저장해줘"));
   } else if(b.dataset.remove) {saved.delete(Number(b.dataset.remove));el("saved-count").textContent=saved.size;showSaved();}
   else if(b.id==="new") startChat();
   else if(b.id==="home-nav") showPage(true);
@@ -514,7 +693,7 @@ document.addEventListener("click",e=>{
   else if(b.id==="ask-day") {
     const [year,month,day]=selectedDate.split("-").map(Number);
     const text=year+"년 "+month+"월 "+day+"일 접수 중인 강좌 알려줘";
-    startChat();turn(text,()=>search(text,""));
+    startChat();turn(text);
   }
   else if(b.id==="saved") {setMenu(false);showSaved();}
   else if(b.hasAttribute("data-chat")) {chat=chats[Number(b.dataset.chat)];el("question").value="";showPage(false);render();}
@@ -522,6 +701,7 @@ document.addEventListener("click",e=>{
   else if(b.matches(".close")) el("modal").close();
 });
 document.addEventListener("keydown",e=>{if(e.key==="Escape") setMenu(false);});
+restoreBrowserHistory();
 startChat();
 drawCalendar();
 showPage(true);
