@@ -29,9 +29,9 @@ builder.add_node("문서 밖 질문 안내", outside_scope)
 # 3. 분류 결과에 따라 다음 노드를 선택한다.
 builder.add_edge(START, "질문 분류")
 intent_routes = {
-    "강좌 검색": "조건 추출",
-    "알림 등록 요청": END,
-    "강좌정보 범위 밖": "문서 밖 질문 안내",
+    "알림 등록": END,
+    "강좌 문의": "조건 추출",
+    "문서밖 질문 검색": "문서 밖 질문 안내",
 }
 builder.add_conditional_edges(
     "질문 분류",

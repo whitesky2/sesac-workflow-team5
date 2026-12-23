@@ -8,6 +8,8 @@ from urllib.parse import urlsplit
 import streamlit as st
 from dotenv import load_dotenv
 from langchain_upstage import ChatUpstage
+from langchain_core.decisions import Choice
+from langchain_typesafe import TypeSafeClassifier
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from state import ChatState, EnrollmentGuide, RecommendedCourse
@@ -30,7 +32,7 @@ def load_service_settings() -> None:
     env_file = ROOT / ".env"
     if env_file.is_file():
         load_dotenv(env_file)
-    for name in ("UPSTAGE_API_KEY", "UPSTAGE_MODEL", "SUPABASE_DB_URL"):
+    for name in ("UPSTAGE_API_KEY", "UPSTAGE_MODEL", "SUPABASE_DB_URL", "TYPESAFE_API_KEY", "TYPESAFE_MODEL"):
         if os.getenv(name):
             continue
         try:
@@ -54,20 +56,46 @@ def create_model() -> ChatUpstage:
     )
 
 
+def create_jev_model() -> TypeSafeClassifier:
+    """JEV 분류기를 같은 환경 변수 설정에서 만든다."""
+    load_service_settings()
+    api_key = os.getenv("TYPESAFE_API_KEY")
+    if not api_key:
+        raise ValueError("TYPESAFE_API_KEY 환경 변수 또는 Streamlit Secrets 설정이 필요합니다.")
+
+    return TypeSafeClassifier(
+        model=os.getenv("TYPESAFE_MODEL", "jev-latest"),
+        api_key=api_key,
+    )
+
+
 def classify_question(state: ChatState) -> dict[str, str]:
-    """질문을 읽고 분류 결과인 intent만 반환한다."""
+    """같은 분류 기준을 사용해 조건부 엣지에서 사용할 intent를 반환한다."""
     question = state["question"].strip()
     if not question:
         raise ValueError("질문을 입력해 주세요.")
     instructions = (ROOT / "prompts" / "classify_question.md").read_text(encoding="utf-8")
-    model = create_model()
-    response = model.invoke([
-        ("system", instructions),
-        ("human", question),
-    ])
-    intent = response.content.strip()
+    load_service_settings()
+    if os.getenv("TYPESAFE_API_KEY"):
+        response = create_jev_model().invoke({
+            "state": {"question": question},
+            "questions": {
+                "intent": Choice(
+                    instructions=instructions,
+                    criteria={
+                        "알림 등록": "특정 강좌의 모집 시작 또는 일정에 대한 알림을 등록해 달라는 요청",
+                        "강좌 문의": "강좌 검색, 비교, 추천, 모집 기간, 장소, 시간, 수강료 또는 신청 방법에 대한 문의",
+                        "문서밖 질문 검색": "강좌 목록 자료로 답할 수 없는 내용이나 강좌 정보와 무관한 질문",
+                    },
+                ),
+            },
+        })
+        intent = response.answers["intent"].choice
+    else:
+        response = create_model().invoke([("system", instructions), ("human", question)])
+        intent = response.content.strip()
 
-    allowed = ("알림 등록 요청", "강좌 검색", "강좌정보 범위 밖")
+    allowed = ("알림 등록", "강좌 문의", "문서밖 질문 검색")
     if intent not in allowed:
         raise ValueError("질문 분류 결과가 정해진 세 가지 중 하나가 아닙니다. 다시 시도해 주세요.")
     return {"intent": intent}

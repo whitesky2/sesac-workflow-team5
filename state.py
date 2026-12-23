@@ -33,7 +33,7 @@ class ChatState(TypedDict):
     city: str  # 시·도
     district: str  # 자치구
     question: str  # 사용자가 입력한 질문
-    intent: NotRequired[Literal["알림 등록 요청", "강좌 검색", "강좌정보 범위 밖"]]  # 질문 분류 노드가 채우는 결과
+    intent: NotRequired[Literal["알림 등록", "강좌 문의", "문서밖 질문 검색"]]  # JEV 질문 분류 결과
     courses: NotRequired[list[dict[str, str]]]  # 검색된 강좌 목록
     search_status: NotRequired[str]  # 검색 도구 연결 및 실행 상태
     called_tools: NotRequired[list[str]]  # 실제 호출한 팀 도구

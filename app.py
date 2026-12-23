@@ -10,6 +10,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 import streamlit as st
 
 from chat_store import ChatStoreError, delete_conversation, load_history, save_turn
+from course_app.notifications import due_course_notifications, register_course_notification
 from graph import graph
 from nodes import load_service_settings
 from state import ChatState
@@ -48,11 +49,33 @@ def build_page(records: list[dict[str, str]]) -> str:
     return page.replace('id="course-data">[]', f'id="course-data">{course_json}', 1)
 
 
-def handle_history_request(db_url: str, request: dict) -> dict:
-    """화면에서 받은 문답의 저장 결과를 반환한다."""
+def handle_history_request(db_url: str, request: dict, records: list[dict[str, str]]) -> dict:
+    """화면에서 받은 대화 또는 신청 알림 요청을 처리한다."""
     reply = {"id": request.get("id")}
     try:
         entry = request["entry"]
+        if entry["operation"] == "register_notification":
+            record = next(row for row in records if int(row["번호"]) == int(entry["course_id"]))
+            course = {
+                "id": record["번호"],
+                "name": record["강좌명"],
+                "enrol": record["접수기간"],
+            }
+            added = register_course_notification(db_url, course)
+            reply["toast"] = (
+                f"{course['name']} 신청 시작 알림을 등록했어요."
+                if added else f"{course['name']} 신청 시작 알림이 이미 등록되어 있어요."
+            )
+            return reply
+        if entry["operation"] == "check_notifications":
+            reply["notifications"] = [
+                {
+                    "course_name": item["course_name"],
+                    "starts_at": item["starts_at"].isoformat(),
+                }
+                for item in due_course_notifications(db_url)
+            ]
+            return reply
         # 화면의 대화 번호를 DB 삭제 권한으로 쓰지 않도록 서버가 별도 번호를 발급한다.
         conversations = st.session_state.setdefault("conversation_ids", {})
         if entry["operation"] == "restore":
@@ -135,8 +158,8 @@ def run_course_question(entry: dict) -> dict:
             lines.append(f"{missing} 정보는 자료에서 찾지 못했어요. 해당 기관의 공식 강좌 안내 페이지에서 확인해 주세요.")
         sections.append("\n".join(lines))
 
-    if not sections and state.get("intent") == "알림 등록 요청":
-        sections.append("모집 알림 등록 기능을 준비 중이에요. 모집 일정은 공식 강좌 안내 페이지에서 확인해 주세요.")
+    if not sections and state.get("intent") == "알림 등록":
+        sections.append("강좌 카드에서 ‘모집 시작 알림’을 눌러 등록해 주세요.")
     return {
         "text": "\n\n".join(sections),
         "links": links,
@@ -157,7 +180,8 @@ def main() -> None:
     """)
     load_service_settings()
     db_url = os.getenv("SUPABASE_DB_URL")
-    page = build_page(parse_course_file())
+    records = parse_course_file()
+    page = build_page(records)
     if db_url:
         page = page.replace("<body>", "<body data-log-turns>", 1)
 
@@ -169,13 +193,24 @@ def main() -> None:
         key="course_chat", data={"page": page, "reply": reply, "history": bool(db_url)},
         on_request_change=lambda: None,
     )
+    if reply.get("id") and st.session_state.get("shown_notification_reply") != reply["id"]:
+        if reply.get("toast"):
+            st.toast(reply["toast"], icon="🔔", duration="long")
+        for item in reply.get("notifications", []):
+            st.toast(
+                f"{item['course_name']} 신청이 시작됐어요.",
+                icon="🔔",
+                duration="long",
+            )
+        if reply.get("toast") or reply.get("notifications"):
+            st.session_state.shown_notification_reply = reply["id"]
     if result.request and result.request.get("id") != reply.get("id"):
         request = result.request
         entry = request.get("entry", {})
         if entry.get("operation") == "ask":
             response = run_course_question(entry)
         elif db_url:
-            response = handle_history_request(db_url, request)
+            response = handle_history_request(db_url, request, records)
         else:
             response = {"error": "대화 기록 저장이 연결되지 않았어요."}
         st.session_state.chat_reply = {**response, "id": request["id"]}
