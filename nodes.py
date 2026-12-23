@@ -57,10 +57,7 @@ def create_jev_model() -> TypeSafeClassifier:
     if not api_key:
         raise ValueError("TIMELY_APIKEY 환경 변수 또는 Streamlit Secrets 설정이 필요합니다.")
 
-    return TypeSafeClassifier(
-        model=os.getenv("TYPESAFE_MODEL", "jev-latest"),
-        api_key=api_key,
-    )
+    return TypeSafeClassifier(model="jev", api_key=api_key, base_url="https://api.timelyrouter.ai")  # 6일차와 같은 Jev
 
 
 def classify_question(state: ChatState) -> dict:
