@@ -72,14 +72,30 @@ function drawCalendar() {
     const [start,end] = course.enrol.split("~");
     return start <= dateOf(days) && end >= dateOf(1);
   }).sort((a,b)=>a.enrol.split("~")[1].localeCompare(b.enrol.split("~")[1]) || a.id-b.id);
-  const pages = Math.ceil(monthCourses.length/schedulesPerPage);
+  // 접수 기간이 같은 강좌는 한 줄로 묶습니다.
+  const groups = [], byPeriod = new Map();
+  for(const course of monthCourses) {
+    let group = byPeriod.get(course.enrol);
+    if(!group) {byPeriod.set(course.enrol, group={enrol:course.enrol, courses:[]}); groups.push(group);}
+    group.courses.push(course);
+  }
+  // 강좌가 많이 묶인 기간을 먼저 보여 줍니다.
+  groups.sort((a,b)=>b.courses.length-a.courses.length || a.enrol.localeCompare(b.enrol));
+  // 묶음을 누르면: 강좌가 하나면 그 강좌를, 여럿이면 그 기간이 걸친 이 달의 첫날을 엽니다.
+  const groupTarget = group => group.courses.length===1
+    ? 'data-detail="'+group.courses[0].id+'"'
+    : 'data-date="'+[group.enrol.split("~")[0], dateOf(1)].sort().pop()+'"';
+  const groupName = group => group.courses.length===1
+    ? group.courses[0].name
+    : group.courses[0].name+" 외 "+(group.courses.length-1)+"개";
+  const pages = Math.ceil(groups.length/schedulesPerPage);
   schedulePage = Math.min(schedulePage,Math.max(0,pages-1));
   const offset = schedulePage*schedulesPerPage;
-  const visible = monthCourses.slice(offset,offset+schedulesPerPage);
-  el("schedule-key").innerHTML = visible.map((course, lane) =>
-    '<button class="key-item lane-' + lane + '" data-detail="' + course.id + '">' +
-    '<span class="lane-letter">' + "ABC"[lane] + '</span><span><strong>' +
-    escapeText(course.name) + '</strong><small>접수 ' + formatPeriod(course.enrol) +
+  const visible = groups.slice(offset,offset+schedulesPerPage);
+  el("schedule-key").innerHTML = visible.map((group, lane) =>
+    '<button class="key-item lane-' + lane + '" ' + groupTarget(group) + '>' +
+    '<span class="lane-letter">' + "ABC"[lane] + '</span><span><strong>접수 ' +
+    formatPeriod(group.enrol) + '</strong><small>' + escapeText(groupName(group)) +
     '</small></span></button>'
   ).join("");
   const html = ["일","월","화","수","목","금","토"].map(d=>'<span class="week-label">'+d+'</span>');
@@ -95,23 +111,24 @@ function drawCalendar() {
         week.push('<button class="month-day" '+position+' data-date="'+date+'" aria-label="'+date+'" aria-pressed="'+(date===selectedDate)+'"><span class="day-number">'+day+'</span></button>');
       }
     }
-    visible.forEach((course,lane)=>{
-      const [start,end] = course.enrol.split("~");
+    visible.forEach((group,lane)=>{
+      const [start,end] = group.enrol.split("~");
       const left = [start,dateOf(Math.max(1,weekStart))].sort().pop();
       const right = [end,dateOf(Math.min(days,weekStart+6))].sort()[0];
       if(left>right) return;
       const startCol = Number(left.slice(-2))-weekStart+1;
       const endCol = Number(right.slice(-2))-weekStart+2;
-      const label = '<b>'+"ABC"[lane]+'</b><span>'+escapeText(course.name)+'</span>';
-      const title = escapeText(course.area+' '+course.name+' 접수 기간 '+start+' ~ '+end);
+      const label = '<b>'+"ABC"[lane]+'</b><span>'+escapeText(groupName(group))+'</span>';
+      const names = group.courses.slice(0,3).map(c=>c.name).join(", ")+(group.courses.length>3?" 등":"");
+      const title = escapeText('접수 기간 '+start+' ~ '+end+' · 강좌 '+group.courses.length+'개: '+names);
       const shape = (left===start?' begins':'')+(right===end?' ends':'');
-      week.push('<button class="range-bar lane-'+lane+shape+'" style="grid-column:'+startCol+'/'+endCol+';grid-row:'+(lane+2)+'" data-detail="'+course.id+'" aria-label="'+title+'" title="'+title+'">'+label+'</button>');
+      week.push('<button class="range-bar lane-'+lane+shape+'" style="grid-column:'+startCol+'/'+endCol+';grid-row:'+(lane+2)+'" '+groupTarget(group)+' aria-label="'+title+'" title="'+title+'">'+label+'</button>');
     });
     html.push('<div class="range-week">'+week.join("")+'</div>');
   }
   el("calendar").innerHTML=html.join("");
-  el("schedule-count").textContent=monthCourses.length
-    ? "강좌 "+monthCourses.length+"개 중 "+(offset+1)+"–"+(offset+visible.length)+"번째"
+  el("schedule-count").textContent=groups.length
+    ? "접수 기간 "+groups.length+"개 중 "+(offset+1)+"–"+(offset+visible.length)+"번째 · 강좌 "+monthCourses.length+"개"
     : "이번 달 자료에 접수 일정이 없어요.";
   el("schedule-prev").disabled=schedulePage===0;
   el("schedule-next").disabled=schedulePage+1>=pages;
