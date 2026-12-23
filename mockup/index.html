@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>서울시 공공강좌 탐색 도우미</title>
+<style>
+:root {
+  --accent: #2a6a9c; --ink: #223c52; --muted: #535f6b; --line: #d7dce1;
+  --sidebar: #eceff2; --wash: #e6edf4; --paper: #fbfdff;
+  font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  color: var(--ink); background: var(--paper); word-break: keep-all;
+}
+* {box-sizing:border-box} body {margin:0} h1,h2,h3,p {margin:0}
+button, input {font:inherit} button {cursor:pointer;color:inherit;background:none;border:0}
+button:hover {background-color:#e3e9ee} button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible {outline:3px solid #2d7794;outline-offset:2px}
+a {color:var(--accent)} svg {width:18px;height:18px;flex:none;vertical-align:middle}
+.shell {display:grid;grid-template-columns:248px minmax(0,1fr);height:100dvh;min-height:0}
+aside {display:flex;flex-direction:column;background:var(--sidebar);padding:28px 18px 22px;border-right:1px solid var(--line);min-height:0}
+.brand {display:flex;align-items:center;gap:10px;font-size:26px;font-weight:850;letter-spacing:-.085em;padding:0 8px 30px}
+.mascot {background:var(--accent);border-radius:12px 12px 12px 3px;width:34px;height:32px;display:inline-grid;place-items:center;color:white;flex:none}
+.brand .mascot {transform:rotate(-6deg)} .mascot svg {width:23px;height:23px}
+.new {background:var(--accent);color:white;border-radius:10px;font-size:15px;font-weight:650;padding:11px 16px;display:flex;align-items:center;gap:9px}
+.new:hover,.send:hover {background:#102f4c}
+.sidebar-title {font-size:12px;color:var(--muted);margin:29px 10px 8px}
+#history {min-height:0;overflow:auto}.history-entry, .saved {display:flex;align-items:center;gap:9px;width:100%;text-align:left;font-size:14px;padding:10px 12px;border-radius:8px}
+.history-entry span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.history-entry[aria-current=true]{background:#d9e1e9;color:#18344e;font-weight:650}
+.side-bottom {margin-top:auto;padding-top:20px}.saved {font-weight:650}.pill {font-size:12px;border-radius:15px;background:#d9e1e8;padding:0 8px;margin-left:auto}
+.dataset {margin:14px 7px 0;padding-top:15px;border-top:1px solid #cfd5da;font-size:12px;color:var(--muted)}
+main {min-width:0;min-height:0;display:grid;grid-template-rows:66px minmax(0,1fr) auto}
+.top {padding:0 5%;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;background:#fff}
+.top h1 {font-size:17px;letter-spacing:-.045em}.region {margin-left:auto;display:flex;align-items:center;gap:5px;font-size:13px;color:var(--muted)}
+.region svg {width:15px}.mobile-menu,.shade {display:none}.scroller {overflow:auto;min-height:0;overscroll-behavior:contain}
+.column {width:min(800px,calc(100% - 70px));margin-inline:auto}
+.msg {padding:0 0 22px}.user {display:flex;justify-content:flex-end}.bubble {padding:12px 17px;border-radius:15px 15px 3px 15px;background:var(--accent);color:white;max-width:82%;overflow-wrap:anywhere;white-space:pre-wrap}
+.speaker {display:flex;align-items:center;gap:9px;font-size:14px;font-weight:750;margin:0 0 8px}.speaker .mascot {width:25px;height:25px;border-radius:8px 8px 8px 2px}.speaker .mascot svg {width:18px}
+.reply {margin-left:34px;max-width:calc(100% - 34px);overflow-wrap:anywhere}.reply p {margin-bottom:8px}.intro {font-size:19px;font-weight:700;letter-spacing:-.045em}
+.quick {display:flex;flex-wrap:wrap;gap:7px;margin:12px 0 2px}.quick button,.action {background:white;border:1px solid #c8d1d9;color:var(--accent);border-radius:9px;padding:7px 12px;font-size:14px}
+.quick button:hover,.action:hover,.course:hover {background:#ecf1f5}.quick button svg {width:16px;height:16px;margin-right:6px}
+.course {display:block;text-align:left;width:100%;background:white;border:1px solid var(--line);padding:10px 13px;margin:7px 0;border-radius:10px}
+.course strong {font-size:15px}.course small {display:block;color:var(--muted);font-size:13px}
+.ref {color:var(--muted);font-size:12px;white-space:nowrap}.trace {margin-top:10px;font-size:12px;color:var(--muted)}
+summary {cursor:pointer;width:fit-content} .trace p {margin:4px 0}.reply table {border-collapse:collapse;font-size:14px;width:100%}
+td,th {text-align:left;padding:6px 9px;border-bottom:1px solid var(--line);vertical-align:top}th {color:var(--accent)}
+.tabscroll {max-width:100%;overflow-x:auto}.tabscroll th,.tabscroll td{min-width:85px}
+dl {display:grid;grid-template-columns:auto 1fr;gap:4px 15px;margin:8px 0 12px}dt {color:var(--muted)}dd {margin:0}
+.composer {padding:13px 0 14px;background:var(--paper)}
+form {display:flex;align-items:center;background:white;border:1.5px solid #8c9cab;border-radius:15px;padding:9px 10px 9px 17px;gap:8px;box-shadow:0 3px 11px #253a4d10}
+form:focus-within {border-color:var(--accent)}form input {flex:1;min-width:0;border:0;background:transparent;padding:5px;color:var(--ink)}
+form input:focus-visible {outline:none}input::placeholder {color:#666f77}.send {display:grid;place-items:center;border-radius:10px;width:39px;height:39px;color:white;background:var(--accent);flex:none}.send svg {width:20px;height:20px}
+.foot {text-align:center;color:var(--muted);font-size:11px;margin-top:7px}.thread {padding-top:25px}.thread:has(.welcome) {padding-top:0}
+dialog {color:var(--ink);border:1px solid var(--line);padding:22px;border-radius:16px;width:min(430px,90vw)}dialog::backdrop {background:#182b3c66}.dialog-title {display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.dialog-title h2 {font-size:20px}.close {padding:6px}.saved-row {display:flex;align-items:center;gap:8px}.saved-row .course {flex:1}
+@media(max-width:950px){.shell{grid-template-columns:205px minmax(0,1fr)}.column{width:calc(100% - 36px)}.welcome{padding:24px;min-height:190px}.starters button{padding:10px}}
+@media(max-width:700px){
+  .shell{display:block}.shell main{height:100%}aside{display:none}.shell.nav-open aside{display:flex;position:fixed;inset:0 auto 0 0;z-index:5;width:245px}.shell.nav-open .shade{display:block;position:fixed;inset:0;background:#17232f59;z-index:4}
+  .mobile-menu{display:grid;place-items:center;padding:7px}.top{padding:0 12px}main{grid-template-rows:54px minmax(0,1fr) auto}.column{width:calc(100% - 28px)}
+  .welcome{margin:16px 0 20px;padding:17px;min-height:157px}.welcome h2{font-size:28px}.welcome img{width:37%;right:-1%}.welcome p{max-width:66%;font-size:12px}
+  .reply{margin-left:0;max-width:100%}.intro{font-size:17px}.starters{grid-template-columns:1fr;gap:6px;margin-top:9px}.starters button{flex-direction:row;align-items:center;gap:10px;padding:7px 11px;font-size:14px}.art{width:26px;height:26px;border-radius:8px}.art svg{width:15px}
+  .composer{padding:6px 0 max(8px,env(safe-area-inset-bottom))}.foot{font-size:10px}.msg{padding-bottom:18px}.region{font-size:12px}
+}
+
+.shell {grid-template-columns:clamp(218px,18vw,260px) minmax(0,1fr);background:linear-gradient(157deg,#163a5e 5%,#1d5280 53%,#3077a4 85%,#8bbfdf);padding:10px 10px 10px 0}
+aside {background:radial-gradient(ellipse 110% 22% at 5% 108%,#a8d4f4,transparent),linear-gradient(176deg,#1b4265,#1f5681 58%,#2b6c9b 82%,#438dbb);color:#f6fafe;border:0;padding:22px 22px 12px;overflow:auto}
+.brand {padding:0 3px 18px;letter-spacing:-.065em}.brand .mascot{background:#c8e0f6;color:#0c3357}
+aside button:hover{background:#ffffff26}.new{background:#d4eafd;color:#193148;justify-content:center;flex-shrink:0}.new:hover{background:white}.sidebar-title{color:#c2d2e0;margin:20px 5px 6px}.history-entry[aria-current=true]{background:#ffffff1f;color:#fff}
+#history{flex:1 1 65px}.side-bottom{padding-top:12px}.dataset{color:#eff6fd;border-color:#ffffff45}.pill{color:#182f44}.history-empty{margin:2px 6px;color:#d5e1ec;font-size:13px}
+main{background:#f8fafc;border-radius:22px;overflow:hidden}.top{background:#f8fafc}.column{width:min(850px,calc(100% - 64px))}
+.clay{display:inline-block;flex:none;scale:1.06 1;background-image:url("clay.webp");background-size:300% 200%;background-repeat:no-repeat;aspect-ratio:1}
+.wave{background-position:0 0}.yoga{background-position:50% 0}.ping{background-position:100% 0}.dance{background-position:0 100%}.fitness{background-position:50% 100%}.reading{background-position:100% 100%}
+.speaker .clay{width:55px;border-radius:50%;background-color:#e6f2fc}.speaker{font-size:15px}.reply{margin-left:64px;max-width:calc(100% - 64px)}
+.composer{background:#f8fafc}.welcome-text{position:relative;z-index:1;max-width:63%}
+@media(max-width:700px){.shell{padding:0;background:#f8fafc}.shell.nav-open aside{background:linear-gradient(160deg,#163a5e,#2b6c9b 82%,#4f96c0);width:min(295px,84vw)}
+main{border-radius:0}.column{width:calc(100% - 28px)}.welcome{padding:17px;min-height:164px;margin:14px 0}.welcome h2{font-size:29px}.welcome p{font-size:12px}.hero-clay{width:32%;right:2%}.reply{margin-left:0;max-width:100%}.speaker .clay{width:43px}.starters{gap:6px}.starters button{padding:6px 11px;gap:8px}.starters .clay{width:38px}.cal-day{height:32px}}
+[hidden]{display:none!important}
+aside {padding:28px 16px 14px}
+.brand {padding:0 10px 30px;font-size:25px;gap:12px}
+.brand .mascot {border-radius:11px;transform:none;background:#d7efff}
+.home-nav,.new {min-height:46px;display:flex;align-items:center;justify-content:flex-start;gap:12px;border-radius:11px;padding:8px 14px;font-size:15px;font-weight:650}
+.home-nav {color:white;margin-bottom:6px}
+.home-nav[aria-current="page"] {background:#ffffff21}
+.sidebar-title {border-top:1px solid #ffffff26;padding:22px 4px 0;margin:23px 4px 6px;color:#d0e2ef;font-size:13px}
+.side-bottom {border-top:1px solid #ffffff29}
+main {background:#f8fafd}
+.top {background:transparent;gap:9px}
+main:has(#home-view:not([hidden])) {grid-template-rows:minmax(0,1fr)}
+main:has(#home-view:not([hidden])) .top {display:none}
+.home-content {width:min(1040px,calc(100% - 80px));margin:auto;padding:30px 0 40px}
+.home-heading,.month-head,.day-head {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.home-heading {margin-bottom:18px}
+.home-heading h2 {font-size:clamp(27px,3vw,38px);letter-spacing:-.055em;line-height:1.3}
+.home-heading p {margin-top:5px;font-size:14px;color:var(--muted)}
+.home-heading .clay {width:76px}
+.month-panel {background:white;border:1px solid #cfdce7;border-radius:20px;overflow:hidden;box-shadow:0 4px 18px #1b456107}
+.month-head {padding:16px 20px 10px}
+.month-head h3 {font-size:23px;letter-spacing:-.045em}
+.month-nav {display:flex;gap:4px}
+.month-nav button,.schedule-pager button {border:1px solid #cedbe5;border-radius:9px;background:white;min-width:40px;min-height:36px}
+.month-nav button:hover,.schedule-pager button:enabled:hover {background:#ecf5fd}
+#schedule-key {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:2px 20px 15px}
+#schedule-key:empty {padding:0}
+.lane-0 {--band:#deedff;--marker:#225c8c}
+.lane-1 {--band:#eae6fa;--marker:#5d4b83}
+.lane-2 {--band:#d9efeb;--marker:#245f58}
+.key-item {display:flex;align-items:center;gap:10px;text-align:left;min-width:0;padding:7px 10px;background:#f8fafc;border:1px solid #e3eaf0;border-radius:10px;line-height:1.4}
+.key-item:hover {background:var(--band)}
+.lane-letter {background:var(--band);color:var(--marker);width:25px;height:27px;display:grid;place-items:center;border-radius:7px;flex:none;font-size:13px;font-weight:750}
+.key-item strong,.key-item small {display:block;overflow-wrap:anywhere}
+.key-item strong {font-size:14px}
+.key-item small {font-size:13px;font-variant-numeric:tabular-nums;color:#4c5f70;margin-top:2px}
+.month-grid,.range-week {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:#dce5ec}
+.week-label {padding:6px;text-align:center;color:#465e73;font-size:13px;font-weight:600;background:#eef4f8}
+.range-week {grid-column:1/-1;grid-template-rows:30px repeat(3,17px) 4px;isolation:isolate}
+.month-day,.pad-day {grid-row:1/6;background:white;display:flex;align-items:flex-start;padding:4px 7px}
+.pad-day {background:#f7f9fb}
+.month-day:hover,.month-day[aria-pressed=true] {background:#edf6ff}
+.day-number {font-size:14px;font-weight:600;display:grid;place-items:center;min-width:24px;height:24px;border-radius:8px}
+.month-day[aria-pressed=true] .day-number {background:#215b8c;color:white}
+.range-bar {z-index:1;display:flex;gap:8px;align-items:center;min-width:0;padding:0 8px;overflow:hidden;margin-inline:1px;background:var(--band);color:var(--marker);font-size:12px;line-height:1.15;text-align:left}
+.range-bar b {font-size:10px}.range-bar span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.range-bar:hover {background:var(--marker);color:white}
+.range-bar.begins {border-radius:8px 0 0 8px}.range-bar.ends {border-radius:0 8px 8px 0}.range-bar.begins.ends {border-radius:8px}
+.schedule-pager {border-top:1px solid var(--line);display:flex;align-items:center;gap:6px;padding:8px 16px;color:#425c70;font-size:13px}
+.schedule-pager span {margin-right:auto}.schedule-pager button {padding:3px 10px}.schedule-pager button:disabled {color:#748390;background:#f5f7f9;cursor:default}
+#day-summary {margin-top:22px}.day-head h3 {font-size:20px;letter-spacing:-.04em}
+.day-head button {color:var(--accent);font-size:14px;font-weight:650;padding:8px}
+.day-courses {display:grid;gap:6px;margin-top:8px}.day-courses .course {margin:0;display:flex;align-items:center;justify-content:space-between;gap:10px}.day-empty {margin-top:8px;color:var(--muted)}
+#chat-view:has(.welcome) {display:grid;align-items:safe center;background:radial-gradient(ellipse at 50% 39%,#eaf5ff,transparent 57%)}
+.thread:has(.welcome) {padding:24px 0 48px}
+.welcome {display:grid;justify-items:center;text-align:center}
+.hero-clay {position:static;transform:none;width:clamp(126px,13vw,172px);margin-bottom:14px}
+.welcome h2 {font-size:clamp(28px,3vw,42px);letter-spacing:-.055em;line-height:1.3;color:#173f5e}
+.welcome h2 span {display:inline-block}
+.welcome p {font-size:16px;color:#465e70;margin:10px 0 22px}
+.example {max-width:100%;display:flex;align-items:center;gap:12px;background:#fff;color:#244f73;border:1px solid #c2d6e6;border-radius:16px;padding:13px 16px;box-shadow:0 3px 10px #23476109;text-align:left;font-size:15px}
+.example:hover {border-color:#749ab9;background:#f6fbff}
+.example svg:last-child {width:15px;margin-left:auto}
+.composer {background:transparent;padding-bottom:20px}
+form {border-color:#a3b8c9;border-radius:18px}
+form:focus-within {outline:2px solid #5787ae;outline-offset:1px}
+.thread .course {padding:12px 15px}.course small {margin-top:3px;color:#42596b}
+
+/* 강좌 목록: 사진 자리, 조건, 알림 버튼을 담아 가로로 늘어놓는 카드 */
+/* 카드가 들어간 답변은 폭을 넓게 써서 카드를 나란히 놓습니다. */
+.reply:has(.ccard-grid) {margin-left:0;max-width:100%}
+.ccard-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin:12px 0 2px}
+.ccard {position:relative;display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 3px 12px #2347610f}
+.ccard:hover {border-color:#9cbcd4}
+.ccard-head {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ccard-kind {font-size:12px;font-weight:600;border-radius:999px;padding:3px 10px}
+.ccard-kind.kind-sport {background:#e4f1fa;color:#1d4e75}
+.ccard-kind.kind-lang {background:#e9eafa;color:#3a3f86}
+.ccard-mark {width:28px;height:28px;display:grid;place-items:center;border-radius:9px;color:#5b7c95;margin-right:-4px}
+.ccard-mark svg {width:17px;height:17px;fill:none}
+.ccard-mark.on svg {fill:currentColor}
+.ccard-mark:hover {background:#eef3f7;color:#2a5f8a}
+.ccard-body {display:flex;flex-direction:column;gap:7px;padding:12px 13px 13px}
+.ccard-title {display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;text-align:left;padding:0}
+.ccard-title strong {font-size:15.5px;letter-spacing:-.025em}
+.ccard-facts {list-style:none;margin:0;padding:0;display:grid;gap:5px}
+.ccard-facts li {display:flex;align-items:center;gap:7px;font-size:13px;color:#42596b}
+.ccard-facts svg {width:15px;height:15px;flex:none;color:#7893a8}
+.ccard-enrol {display:flex;align-items:center;gap:6px;margin:2px 0 1px;padding:6px 8px;border-radius:9px;background:#eaf3fb;color:#1a4c74;font-size:12.5px;font-weight:600;white-space:nowrap}
+.ccard-enrol svg {width:15px;height:15px;flex:none}
+.ccard-alert {display:flex;align-items:center;justify-content:center;gap:7px;padding:10px;border-radius:11px;background:var(--accent);color:#fff;font-size:14px;font-weight:600}
+.ccard-alert svg {width:16px;height:16px}
+.ccard-alert:hover {filter:brightness(1.08)}
+
+/* 새 대화 화면에 까는 강좌 카드 */
+.welcome-courses {width:100%;margin-top:20px;text-align:left}
+.welcome-courses h3 {font-size:13px;font-weight:600;color:#4a6378;margin-bottom:2px}
+.welcome-courses .ccard-grid {margin:8px 0 0}
+/* 종류만 훑는 카드라 이름과 분류만 둡니다. */
+.ccard-grid.compact {grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:9px}
+.ccard.compact .ccard-body {gap:7px;padding:11px 13px}
+.ccard.compact .ccard-kind {align-self:flex-start}
+.ccard.compact .ccard-title strong {font-size:15px}
+
+/* 홈이 눌린 상태가 보이도록, 고르지 않았을 때는 글자를 조금 낮추고
+   고른 칸은 바탕과 테두리를 함께 줍니다. 새 채팅만큼 밝히지는 않습니다. */
+.home-nav {color:#c2d8ea}
+.home-nav[aria-current="page"] {background:#ffffff5c;color:#fff;box-shadow:inset 0 0 0 1px #ffffff75}
+.home-nav[aria-current="page"] svg {color:#fff}
+
+/* 서비스 이름이 길어 사이드바에서는 줄여 두 줄로 놓습니다. */
+.brand {font-size:19px;line-height:1.3;letter-spacing:-.045em;align-items:flex-start;gap:9px}
+.brand .mascot {margin-top:1px}
+@media (max-width:700px) {
+  main:has(#home-view:not([hidden])) {grid-template-rows:54px minmax(0,1fr)}
+  main:has(#home-view:not([hidden])) .top {display:flex}
+  .home-content {width:calc(100% - 24px);padding:14px 0 26px}
+  .home-heading {margin-bottom:12px}.home-heading .clay {width:56px}.home-heading p {font-size:13px}
+  .month-head {padding:10px 12px 7px}.month-head h3 {font-size:21px}
+  #schedule-key {grid-template-columns:1fr;gap:0;padding:2px 12px 10px}
+  .key-item {border:0;background:white;min-height:36px;padding:4px 0;gap:7px}
+  .key-item>span:last-child {display:flex;align-items:center;justify-content:space-between;gap:8px;flex:1}
+  .key-item small {margin:0;flex:none}.lane-letter {width:22px;height:22px}
+  .range-week {grid-template-rows:26px repeat(3,12px) 3px}
+  .range-bar {padding:0 5px}.range-bar span {display:none}
+  .month-day {padding:2px 3px}.day-number {height:22px;min-width:22px}
+  .schedule-pager {font-size:12px;padding:6px 9px}
+  #day-summary {margin-top:15px}.day-head {gap:4px}.day-head h3 {font-size:16px}.day-head button {padding:6px 0;font-size:13px}
+  .day-courses .course {display:block}
+  .welcome h2 {max-width:15ch;font-size:30px}
+  .welcome p {font-size:15px}.hero-clay {width:126px}
+  .example {font-size:14px;gap:8px;padding:12px}
+  .composer {padding-bottom:max(10px,env(safe-area-inset-bottom))}
+}
+.history-row {display:flex;align-items:center}.history-row .history-entry {min-width:0;flex:1}.history-delete {font-size:13px;padding:8px 6px}
+#history-status {font-size:13px;line-height:1.5;margin:0 12px;color:#fff}
+#history-retry[hidden] {display:none}
+</style>
+</head>
+<body>
+<div class="shell" id="shell">
+<button class="shade" aria-label="대화 목록 닫기"></button>
+<aside aria-label="대화 목록"><div class="brand"><span class="mascot" data-icon="book"></span>서울시 공공강좌 탐색 도우미</div>
+<button class="home-nav" id="home-nav" aria-current="page"><span data-icon="home"></span>홈</button>
+<button class="new" id="new"><span data-icon="plus"></span>새 채팅</button>
+<h2 class="sidebar-title">지난 채팅</h2><nav id="history" aria-label="지난 채팅 목록"></nav>
+<div role="status" id="history-status">지난 채팅은 이 브라우저에 저장돼요.</div>
+<button class="saved" id="history-retry" hidden>다시 시도</button>
+<div class="side-bottom"><button class="saved" id="saved"><span data-icon="bookmark"></span>관심 강좌 <span class="pill" id="saved-count">0</span></button></div></aside>
+<main><header class="top"><button class="mobile-menu" aria-label="신청 일정과 지난 채팅 열기" aria-expanded="false"><span data-icon="menu"></span></button><span id="page-icon" data-icon="home"></span><h1 id="page-title">홈</h1></header>
+<section id="home-view" class="scroller" aria-label="신청 일정 홈"><div class="home-content">
+<div class="home-heading"><div><h2>강좌 신청 달력</h2><p>광진구 예시 자료 · 2026. 12. 23. 기준</p></div><span class="clay wave" aria-hidden="true"></span></div>
+<section class="month-panel" aria-labelledby="month-label"><div class="month-head"><h3 id="month-label"></h3><div class="month-nav"><button id="prev-month" aria-label="지난달"><span data-icon="left"></span></button><button id="next-month" aria-label="다음달"><span data-icon="right"></span></button></div></div><div id="schedule-key" aria-label="달력에 표시된 강좌와 접수 기간"></div><div id="calendar" class="month-grid"></div><div class="schedule-pager"><span id="schedule-count" aria-live="polite"></span><button id="schedule-prev" aria-label="앞 강좌 일정">이전 강좌</button><button id="schedule-next" aria-label="다음 강좌 일정">다음 강좌</button></div></section>
+<section id="day-summary" aria-live="polite"></section>
+</div></section>
+<section id="chat-view" hidden class="scroller" aria-label="상담 대화"><div id="thread" class="thread column" role="log" aria-live="polite"></div></section>
+<footer id="chat-composer" hidden class="composer"><div class="column"><form id="form"><input id="question" aria-label="메시지" autocomplete="off" placeholder="광진구 사는 28살이야 요가수업을 듣고싶어"><button class="send" aria-label="메시지 보내기"><span data-icon="send"></span></button></form></div></footer></main>
+</div>
+<dialog id="delete-dialog" aria-labelledby="delete-title">
+  <h2 id="delete-title">대화를 삭제할까요?</h2>
+  <p id="delete-description"></p>
+  <form method="dialog"><button class="action" value="cancel" autofocus>취소</button>
+  <button class="action" value="delete">삭제</button></form>
+</dialog>
+<dialog id="modal" aria-labelledby="saved-title"><div class="dialog-title"><h2 id="saved-title">관심 강좌</h2><button class="close" aria-label="닫기">✕</button></div><div id="saved-list"></div></dialog>
+<template id="welcome">
+  <div class="welcome">
+    <span class="clay wave hero-clay" aria-hidden="true"></span>
+    <h2>서울에서 어떤 강좌를 <span>찾고 있나요?</span></h2>
+    <p>지역, 나이, 듣고 싶은 수업을 알려주세요.</p>
+    <div class="welcome-courses">
+      <h3>지금 접수 중인 강좌 종류</h3>
+      <div id="welcome-courses"></div>
+    </div>
+  </div>
+</template>
+<script type="application/json" id="course-data">[]</script>
+<script src="screen.js"></script>
+</body></html>
