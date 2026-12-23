@@ -1,0 +1,60 @@
+from langgraph.graph import END, START, StateGraph
+
+from nodes import (
+    check_evidence,
+    classify_question,
+    compare_and_recommend,
+    extract_conditions,
+    no_matching_evidence,
+    outside_scope,
+    search_courses,
+)
+from state import ChatState
+
+
+# 1. 그래프가 공유할 State를 지정한다.
+builder = StateGraph(ChatState)
+
+# 2. 함수에 노드 이름을 붙여 등록한다.
+builder.add_node("질문 분류", classify_question)
+builder.add_node("조건 추출", extract_conditions)
+builder.add_node("강좌 검색", search_courses)
+builder.add_node("근거 확인", check_evidence)
+builder.add_node("조건 비교·추천", compare_and_recommend)
+builder.add_node("근거 없음 안내", no_matching_evidence)
+builder.add_node("문서 밖 질문 안내", outside_scope)
+
+# 3. 분류 결과에 따라 다음 노드를 선택한다.
+builder.add_edge(START, "질문 분류")
+intent_routes = {
+    "강좌 검색": "조건 추출",
+    "알림 등록 요청": END,
+    "강좌정보 범위 밖": "문서 밖 질문 안내",
+}
+builder.add_conditional_edges(
+    "질문 분류",
+    lambda state: state["intent"],
+    intent_routes,
+)
+builder.add_edge("조건 추출", "강좌 검색")
+search_routes = {
+    "검색 완료": "근거 확인",
+    "검색 도구 연결 대기": END,
+}
+builder.add_conditional_edges("강좌 검색", lambda state: state["search_status"], search_routes)
+
+evidence_routes = {
+    "근거 있음": "조건 비교·추천",
+    "근거 없음": "근거 없음 안내",
+}
+builder.add_conditional_edges(
+    "근거 확인",
+    lambda state: "근거 있음" if state["has_evidence"] else "근거 없음",
+    evidence_routes,
+)
+builder.add_edge("조건 비교·추천", END)
+builder.add_edge("근거 없음 안내", END)
+builder.add_edge("문서 밖 질문 안내", END)
+
+# 4. 연결을 검사하고 실행 가능한 그래프로 만든다.
+graph = builder.compile()
