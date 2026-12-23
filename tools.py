@@ -4,7 +4,9 @@ import json
 import os
 import re
 import uuid
+from datetime import date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 from langchain_core.documents import Document
@@ -249,3 +251,29 @@ def get_course_details(
     if not documents:
         return "해당 강좌 정보를 문서에서 찾지 못했습니다. 강좌 번호, 강좌명 또는 지역을 확인해 주세요."
     return "\n\n---\n\n".join(_format_course_document(doc) for doc in documents)
+
+
+@tool
+def get_today_kst() -> str:
+    """한국 표준시 기준 오늘 날짜를 YYYY-MM-DD 형식으로 반환한다."""
+    return datetime.now(ZoneInfo("Asia/Seoul")).date().isoformat()
+
+
+@tool
+def days_until_date(target_date: str) -> str:
+    """YYYY-MM-DD 날짜를 받아 KST 오늘부터 남거나 지난 일수를 계산한다."""
+    try:
+        target = date.fromisoformat(target_date)
+    except ValueError:
+        return "날짜를 YYYY-MM-DD 형식의 유효한 날짜로 입력해 주세요."
+
+    if target.isoformat() != target_date:
+        return "날짜를 YYYY-MM-DD 형식으로 입력해 주세요."
+
+    today = datetime.now(ZoneInfo("Asia/Seoul")).date()
+    difference = (target - today).days
+    if difference > 0:
+        return f"대상 날짜까지 {difference}일 남았습니다."
+    if difference < 0:
+        return f"대상 날짜에서 {abs(difference)}일 지났습니다."
+    return "대상 날짜는 오늘입니다."
