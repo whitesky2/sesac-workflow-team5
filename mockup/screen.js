@@ -50,6 +50,7 @@ let schedulePage = 0;
 const schedulesPerPage = 3;
 
 let sendEntryToServer;
+let sendQuestionToServer;
 let writingHistory = false;
 const pendingEntries = [];
 
@@ -80,7 +81,7 @@ function appendStoredTurn(entry) {
   const turns = [...knownTurns.values()].filter(t => t.conversationId === item.id)
     .sort((a,b) => a.number-b.number);
   item.messages = turns.flatMap(t => t.messages).map(m =>
-    m.role === "user" ? {role:"user",text:m.text} : {role:"bot",html:"<p>"+escapeText(m.text)+"</p>"}
+    m.role === "user" ? {role:"user",text:m.text} : {role:"bot",html:answerText(m.text)}
   );
   item.title = item.messages.find(m => m.role === "user")?.text || "강좌 상담";
 }
@@ -120,6 +121,10 @@ function connectHistory(sendEntry) {
     pendingEntries.push({operation:"check_notifications"});
     flushEntries();
   }, 30000);
+}
+
+function connectQuestion(sendEntry) {
+  sendQuestionToServer = sendEntry;
 }
 
 async function flushEntries() {
@@ -172,17 +177,15 @@ async function flushEntries() {
   }
 }
 
-function recordTurn(firstMessage) {
-  const bubbles = el("thread").querySelectorAll(".msg .bubble, .msg .reply");
-  const messages = chat.messages.slice(firstMessage).map((message, offset) =>
-    message.role === "user"
-      ? {role:"user", text:message.text}
-      : {role:"assistant", text:bubbles[firstMessage + offset].innerText}
-  );
+function recordTurn(conversation, firstMessage) {
+  const messages = conversation.messages.slice(firstMessage).map(message => ({
+    role: message.role === "user" ? "user" : "assistant",
+    text: message.text
+  }));
   const entry = {
-    operation:"save", conversationId:chat.id, createdAt:Date.now(),
-    turnId:firstMessage === 0 ? chat.id : crypto.randomUUID(),
-    number:++chat.turnNumber,
+    operation:"save", conversationId:conversation.id, createdAt:Date.now(),
+    turnId:firstMessage === 0 ? conversation.id : crypto.randomUUID(),
+    number:++conversation.turnNumber,
     messages
   };
   knownTurns.set(entry.turnId, entry);
@@ -354,12 +357,28 @@ function messageHtml(m) {
   if(m.role==="user") return '<article class="msg user" aria-label="내 질문"><p class="bubble">'+escapeText(m.text)+'</p></article>';
   return '<article class="msg"><div class="speaker">'+clay(m.pose || "wave")+'탐색 도우미</div><div class="reply">'+m.html+'</div></article>';
 }
+function answerText(text) {
+  return "<p>"+escapeText(text).replace(/\n/g,"<br>")+"</p>";
+}
+function graphAnswer(result) {
+  const steps = result.visited_nodes || [];
+  const tools = result.called_tools || [];
+  const links = (result.links || []).filter(link => /^https?:\/\//i.test(link.url))
+    .map(link => '<p><a href="'+escapeText(link.url)+'" target="_blank" rel="noopener noreferrer">'+escapeText(link.label)+'</a></p>')
+    .join("");
+  const trace = "<details class=\"trace\"><summary>답변 근거와 처리 과정</summary>"+
+    "<p>지난 노드 · "+escapeText(steps.join(" → ") || "없음")+"</p>"+
+    "<p>호출한 팀 도구 · "+escapeText(tools.join(", ") || "없음")+"</p></details>";
+  return {role:"bot",text:result.text,html:answerText(result.text)+links+trace};
+}
 function render() {
   const thread = el("thread");
   const empty = chat.messages.length===0;
   // 새 대화에서는 예시 질문을 입력창에 흐리게 띄워 줍니다.
   el("question").placeholder = empty ? exampleQuestion : "메시지를 입력하세요";
   thread.innerHTML = (empty ? el("welcome").innerHTML : chat.messages.map(messageHtml).join(""));
+  el("form").querySelector("button").disabled = Boolean(chat.waiting);
+  if (chat.waiting) thread.insertAdjacentHTML("beforeend", '<p role="status">강좌 정보를 확인하고 있어요.</p>');
   if (empty) {
     thread.querySelector("#welcome-courses").innerHTML = courseRows(welcomeCourses(6), 0, false, true);
   }
@@ -655,15 +674,32 @@ function collectProfile(text, action) {
     chat.title=chat.region+" 강좌 상담";
   }
 }
-function turn(text) {
-  if(!text.trim() || chat.deleting) return;
-  const firstMessage = chat.messages.length;
-  if (!firstMessage) chat.title = text;
-  // LLM 연결 전에는 사용자 입력만 대화 기록에 남긴다.
-  chat.messages.push({role:"user",text});
+async function turn(text) {
+  if(!text.trim() || chat.deleting || chat.waiting) return;
+  const conversation = chat;
+  const firstMessage = conversation.messages.length;
+  if (!firstMessage) conversation.title = text;
+  const requested = requestedRegion(text);
+  if (requested) conversation.region = requested;
+  conversation.messages.push({role:"user",text});
+  conversation.waiting = true;
   showPage(false);
   el("question").value="";render();
-  recordTurn(firstMessage);
+  try {
+    if (!sendQuestionToServer) throw new Error("상담 화면을 연결하고 있어요. 잠시 후 다시 시도해 주세요.");
+    const result = await sendQuestionToServer({operation:"ask",question:text,district:conversation.region || "광진구"});
+    if (conversation.deleting || !chats.includes(conversation)) return;
+    conversation.messages.push(graphAnswer(result));
+  } catch (error) {
+    if (conversation.deleting || !chats.includes(conversation)) return;
+    conversation.messages.push({role:"bot",text:error.message,html:answerText(error.message)});
+  } finally {
+    conversation.waiting = false;
+    if (chats.includes(conversation) && !conversation.deleting) {
+      render();
+      recordTurn(conversation, firstMessage);
+    }
+  }
 }
 function showSaved() {
   el("saved-list").innerHTML=[...saved].map(id=>{

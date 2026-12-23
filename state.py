@@ -16,6 +16,17 @@ class RecommendedCourse(TypedDict):
     source: str  # 원본의 쪽·문단 표시
 
 
+class EnrollmentGuide(TypedDict):
+    course_name: str
+    source: str
+    details: dict[str, str]  # 자료에서 확인한 모집·신청 및 수업 정보
+    application_url: str | None
+    missing_fields: list[str]  # 공식 안내에서 확인이 필요한 모집·신청 항목
+    notice_url: NotRequired[str]  # 같은 교육 회차의 공식 모집 공고
+    notice_source: NotRequired[str]  # 보완 정보의 출처
+    programs_url: NotRequired[str]  # 개별 공고가 확인되지 않았을 때의 공식 목록
+
+
 class ChatState(TypedDict):
     gender: str  # 성별
     age_group: str  # 연령대
@@ -25,9 +36,11 @@ class ChatState(TypedDict):
     intent: NotRequired[Literal["알림 등록", "강좌 문의", "문서밖 질문 검색"]]  # JEV 질문 분류 결과
     courses: NotRequired[list[dict[str, str]]]  # 검색된 강좌 목록
     search_status: NotRequired[str]  # 검색 도구 연결 및 실행 상태
+    called_tools: NotRequired[list[str]]  # 실제 호출한 팀 도구
     has_evidence: NotRequired[bool]  # 검색 결과로 조건에 맞는 강좌를 확인했는지 여부
     evidence_reason: NotRequired[str]  # 근거 판단 이유
     conditions: NotRequired[CourseConditions]  # 질문에서 추출한 네 가지 조건
     recommendations: NotRequired[list[RecommendedCourse]]  # 조건에 맞는 추천 강좌
     recommendation_message: NotRequired[str]  # 추천 결과 또는 조건 확인 안내
+    enrollment_guides: NotRequired[list[EnrollmentGuide]]  # 추천 순서대로 정리한 상세 안내
     answer: NotRequired[str]  # 사용자에게 표시할 안내문
