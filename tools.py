@@ -189,6 +189,25 @@ def _format_course_document(document: Document) -> str:
     return f"{document.page_content}\n출처: [문단 {paragraph}]"
 
 
+def search_course_documents(
+    query: str,
+    district: str | None = None,
+    category: str | None = None,
+    limit: int = 5,
+) -> list[Document]:
+    """화면과 검색 도구가 함께 쓸 강좌 문서를 출처와 함께 반환한다."""
+    query = query.strip()
+    if not query or not 1 <= limit <= 20:
+        raise ValueError("검색어와 1~20 사이의 검색 개수를 확인해 주세요.")
+    filters = []
+    if district:
+        filters.append({"district": {"$eq": district.strip()}})
+    if category:
+        filters.append({"category": {"$eq": category.strip()}})
+    metadata_filter = {"$and": filters} if len(filters) > 1 else (filters[0] if filters else None)
+    return _open_vector_store().similarity_search(query, k=limit, filter=metadata_filter)
+
+
 @tool
 def search_courses(
     query: str,
@@ -206,19 +225,7 @@ def search_courses(
     if not 1 <= limit <= 20:
         return "검색 개수는 1개부터 20개 사이로 지정해 주세요."
 
-    filters = []
-    if district:
-        filters.append({"district": {"$eq": district.strip()}})
-    if category:
-        filters.append({"category": {"$eq": category.strip()}})
-    metadata_filter = {"$and": filters} if len(filters) > 1 else (filters[0] if filters else None)
-
-    vector_store = _open_vector_store()
-    documents = vector_store.similarity_search(
-        query,
-        k=limit,
-        filter=metadata_filter,
-    )
+    documents = search_course_documents(query, district, category, limit)
     if not documents:
         return "조건에 맞는 강좌를 문서에서 찾지 못했습니다."
     return "\n\n---\n\n".join(_format_course_document(doc) for doc in documents)

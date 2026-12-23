@@ -37,7 +37,6 @@ class ChatState(TypedDict):
     courses: NotRequired[list[dict[str, str]]]  # 검색된 강좌 목록
     selected_course: NotRequired[dict[str, str]]  # 알림 등록 대상으로 선택한 강좌
     search_status: NotRequired[str]  # 검색 도구 연결 및 실행 상태
-    called_tools: NotRequired[list[str]]  # 실제 호출한 팀 도구
     has_evidence: NotRequired[bool]  # 검색 결과로 조건에 맞는 강좌를 확인했는지 여부
     evidence_reason: NotRequired[str]  # 근거 판단 이유
     conditions: NotRequired[CourseConditions]  # 질문에서 추출한 네 가지 조건
@@ -45,3 +44,8 @@ class ChatState(TypedDict):
     recommendation_message: NotRequired[str]  # 추천 결과 또는 조건 확인 안내
     enrollment_guides: NotRequired[list[EnrollmentGuide]]  # 추천 순서대로 정리한 상세 안내
     answer: NotRequired[str]  # 사용자에게 표시할 안내문
+    last_course_ids: NotRequired[list[int]]  # 직전 답변에 표시한 강좌 번호
+    selected_course_id: NotRequired[int | None]  # 화면에서 선택한 강좌 번호
+    followup_course_id: NotRequired[int | None]  # 후속 질문이 가리키는 강좌 번호
+    selection_required: NotRequired[bool]  # 여러 강좌 중 선택이 필요한지 여부
+    called_tools: NotRequired[list[str]]  # 실제 호출한 팀 도구

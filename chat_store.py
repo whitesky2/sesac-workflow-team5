@@ -1,6 +1,7 @@
 """방문자 정보 없이 대화별 문답을 PostgreSQL에 기록한다."""
 
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import psycopg
@@ -41,6 +42,48 @@ def save_turn(db_url: str, conversation_id: UUID, turn: dict) -> None:
         for m in messages
     ):
         raise ValueError("저장할 메시지 형식을 확인해 주세요.")
+    # 강좌 카드와 실행 경로는 허용한 값만 저장해 지난 채팅에서도 표시한다.
+    for message, original in zip(messages, turn["messages"]):
+        presentation = original.get("presentation")
+        if message["role"] != "assistant" or not isinstance(presentation, dict):
+            continue
+        def ids(values):
+            return list(dict.fromkeys(v for v in values if type(v) is int and v > 0))[:20] if isinstance(values, list) else []
+
+        def labels(values):
+            return [v[:120] for v in values if isinstance(v, str)][:30] if isinstance(values, list) else []
+
+        course_ids = ids(presentation.get("course_ids"))
+        context = presentation.get("context")
+        context = context if isinstance(context, dict) else {}
+        previous = ids(context.get("last_course_ids"))
+        selected = context.get("selected_course_id")
+        recommendations = presentation.get("recommendations", [])
+        links = []
+        for link in presentation.get("links", [])[:20] if isinstance(presentation.get("links"), list) else []:
+            if not isinstance(link, dict) or not isinstance(link.get("url"), str) or not isinstance(link.get("label"), str):
+                continue
+            url = link["url"]
+            try:
+                parsed = urlsplit(url)
+                if len(url) <= 2048 and not any(char.isspace() for char in url) and parsed.scheme in ("http", "https") and parsed.hostname and parsed.username is None:
+                    links.append({"url": url, "label": link["label"][:200]})
+            except ValueError:
+                continue
+        message["presentation"] = {
+            "course_ids": course_ids,
+            "links": links,
+            "recommendations": [
+                {"course_id": item["course_id"], "reason": item["reason"][:2000]}
+                for item in recommendations[:20]
+                if isinstance(item, dict) and item.get("course_id") in course_ids
+                and isinstance(item.get("reason"), str)
+            ] if isinstance(recommendations, list) else [],
+            "visited_nodes": labels(presentation.get("visited_nodes")),
+            "called_tools": labels(presentation.get("called_tools")),
+            "context": {"last_course_ids": previous,
+                        "selected_course_id": selected if type(selected) is int and selected in previous else None},
+        }
     params = (UUID(turn["turnId"]), conversation_id, Jsonb(messages), conversation_id, turn["number"])
     try:
         with _connect(db_url) as connection:
@@ -123,6 +166,37 @@ def register_notification(
         raise ChatStoreError("신청 알림 테이블의 생성 또는 쓰기 권한을 확인해 주세요.") from error
     except psycopg.Error as error:
         raise ChatStoreError("신청 알림을 저장하지 못했어요. 다시 시도해 주세요.") from error
+
+
+def cancel_notification(db_url: str, course_number: int, starts_at) -> bool:
+    """강좌와 신청 시작 시각이 일치하는 알림 등록을 취소한다."""
+    try:
+        with _connect(db_url) as connection:
+            result = connection.execute(
+                "delete from course_chat.notifications where course_number = %s and starts_at = %s returning id",
+                (course_number, starts_at),
+            )
+            return result.fetchone() is not None
+    except (psycopg.errors.UndefinedTable, psycopg.errors.InvalidSchemaName):
+        return False
+    except psycopg.Error as error:
+        raise ChatStoreError("신청 알림을 취소하지 못했어요. 다시 시도해 주세요.") from error
+
+
+def load_notification_registrations(db_url: str, course_numbers: list[int]) -> list[tuple]:
+    """현재 강좌 번호에 해당하는 알림의 시작 시각을 불러온다."""
+    if not course_numbers:
+        return []
+    try:
+        with _connect(db_url) as connection:
+            return connection.execute(
+                "select course_number, starts_at from course_chat.notifications where course_number = any(%s)",
+                (course_numbers,),
+            ).fetchall()
+    except (psycopg.errors.UndefinedTable, psycopg.errors.InvalidSchemaName):
+        return []
+    except psycopg.Error as error:
+        raise ChatStoreError("신청 알림 등록 상태를 불러오지 못했어요.") from error
 
 
 def take_due_notifications(db_url: str, now) -> list[dict]:
