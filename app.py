@@ -261,7 +261,7 @@ def handle_screen_request(db_url: str | None, request: dict, records: list[dict[
 
 def main() -> None:
     """Streamlit 앱을 설정하고 강좌 달력을 표시한다."""
-    st.set_page_config(page_title="동네배움 | 서울 강좌 상담", layout="wide")
+    st.set_page_config(page_title="동네한수", layout="wide")
     st.html("""
     <style>
     [data-testid="stHeader"] {display: none}
