@@ -1,11 +1,16 @@
 """광진구 강좌 신청 달력을 Streamlit에서 표시한다."""
 
 import json
+import os
 from base64 import b64encode
 from pathlib import Path
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 import streamlit as st
 
+from dotenv import load_dotenv
+
+from chat_store import ChatStoreError, delete_conversation, load_history, save_turn
 from tools import parse_course_file
 
 ROOT = Path(__file__).resolve().parent
@@ -41,6 +46,38 @@ def build_page(records: list[dict[str, str]]) -> str:
     return page.replace('id="course-data">[]', f'id="course-data">{course_json}', 1)
 
 
+def handle_history_request(db_url: str, request: dict) -> dict:
+    """화면에서 받은 문답의 저장 결과를 반환한다."""
+    reply = {"id": request.get("id")}
+    try:
+        entry = request["entry"]
+        # 화면의 대화 번호를 DB 삭제 권한으로 쓰지 않도록 서버가 별도 번호를 발급한다.
+        conversations = st.session_state.setdefault("conversation_ids", {})
+        if entry["operation"] == "restore":
+            rows = load_history(db_url)
+            for row in rows:
+                conversations[row["conversationId"]] = row.pop("db_id")
+            reply["turns"] = rows
+            return reply
+        local_id = str(UUID(entry["conversationId"]))
+        if entry["operation"] == "delete":
+            if conversations.get(local_id):
+                delete_conversation(db_url, conversations[local_id])
+            conversations[local_id] = None
+        elif entry["operation"] == "save":
+            if local_id not in conversations:
+                conversations[local_id] = uuid5(NAMESPACE_URL, "sesac/course-chat/" + local_id)
+            if conversations[local_id] is not None:
+                save_turn(db_url, conversations[local_id], entry)
+        else:
+            raise ValueError("지원하지 않는 대화 기록 요청입니다.")
+    except ChatStoreError as error:
+        reply["error"] = str(error)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        reply["error"] = "대화 기록 형식을 확인해 주세요."
+    return reply
+
+
 def main() -> None:
     """Streamlit 앱을 설정하고 강좌 달력을 표시한다."""
     st.set_page_config(page_title="동네배움 | 서울 강좌 상담", layout="wide")
@@ -51,7 +88,25 @@ def main() -> None:
     [data-testid="stMainBlockContainer"] iframe {display: block; height: 100dvh !important;}
     </style>
     """)
-    st.iframe(build_page(parse_course_file()), alt="동네배움 서울 강좌 상담")
+    if (ROOT / ".env").is_file():
+        load_dotenv(ROOT / ".env", override=False)
+    db_url = os.getenv("SUPABASE_DB_URL")
+    page = build_page(parse_course_file())
+    if not db_url:
+        st.iframe(page, alt="동네배움 서울 강좌 상담")
+        return
+
+    component = st.components.v2.component(
+        "course_chat", js=(ASSETS / "chat_bridge.js").read_text(encoding="utf-8")
+    )
+    reply = st.session_state.get("history_reply", {})
+    result = component(
+        key="course_chat", data={"page": page.replace("<body>", "<body data-log-turns>", 1), "reply": reply},
+        on_request_change=lambda: None,
+    )
+    if result.request and result.request.get("id") != reply.get("id"):
+        st.session_state.history_reply = handle_history_request(db_url, result.request)
+        st.rerun()
 
 
 if __name__ == "__main__":
