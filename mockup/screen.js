@@ -1,0 +1,526 @@
+const el = id => document.getElementById(id);
+const byId = id => courses.find(c => c.id === Number(id));
+const baseDate = "2026-12-23";
+const money = n => n.toLocaleString("ko-KR") + "원";
+const source = c => '<span class="ref">[문단 ' + c.id + ']</span>';
+const escapeText = value => String(value).replace(/[&<>"']/g, ch =>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+const official = '<a href="https://www.gwangjin.go.kr/" target="_blank" rel="noopener">광진구청 공식 안내 열기 ↗</a>';
+const fileTool = "파일 데이터 읽어오는 도구";
+const icons = {
+  home:'<path d="m3 10 9-7 9 7v10h-6v-7H9v7H3z"/>',
+  book:'<path d="M3 5c4-1 6 0 9 2 3-2 6-3 9-2v13c-4-1-7 0-9 2-3-2-6-3-9-2zM12 7v13"/>',
+  chat:'<path d="M4 4h16v12H9l-5 4z"/><path d="M8 8h8m-8 4h5"/>',
+  bookmark:'<path d="M6 3h12v18l-6-4-6 4z"/>', plus:'<path d="M12 5v14M5 12h14"/>',
+  pin:'<path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0z"/><circle cx="12" cy="10" r="2"/>',
+  menu:'<path d="M4 6h16M4 12h16M4 18h16"/>', send:'<path d="M12 19V5m-6 6 6-6 6 6"/>',
+  moon:'<path d="M19.5 15.5A8 8 0 0 1 9 4a8.5 8.5 0 1 0 10.5 11.5z"/>',
+  price:'<path d="M3 4h8l10 10-7 7L3 10z"/><circle cx="7.5" cy="8" r="1"/>',
+  left:'<path d="m15 18-6-6 6-6"/>',right:'<path d="m9 18 6-6-6-6"/>',
+  clock:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 2"/>',
+  calendar:'<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M8 3v4m8-4v4M3.5 10h17"/>',
+  bell:'<path d="M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6"/><path d="M10.5 20a2 2 0 0 0 3 0"/>'
+};
+function icon(name) {
+  return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+icons[name]+'</svg>';
+}
+document.querySelectorAll("[data-icon]").forEach(n => n.innerHTML = icon(n.dataset.icon));
+function askButton(text, face = text) {
+  return '<button data-ask="'+escapeText(text)+'">'+face+'</button>';
+}
+function coursePose(course) {
+  if (!course) return "wave";
+  if (/탁구/.test(course.name)) return "ping";
+  if (/요가|필라테스|단전|국선/.test(course.name)) return "yoga";
+  if (/댄스|줌바|에어로빅/.test(course.name)) return "dance";
+  return course.category === "어학" ? "reading" : "fitness";
+}
+function clay(pose) {
+  return '<span aria-hidden="true" class="clay '+pose+'"></span>';
+}
+const exampleQuestion = "광진구 사는 28살이야 요가수업을 듣고싶어";
+const greeting = "<p>어떤 수업을 듣고 싶으세요?</p>";
+const outside = "강좌 목록 문서에서 확인할 수 있는 정보를 찾지 못했어요. 강좌의 자격증 취득 여부와 상세 내용은 해당 기관의 공식 강좌 안내 페이지에서 확인해 주세요. 날씨는 기상청 등 공식 날씨 서비스에서 확인해 주세요.";
+const saved = new Set(), chats = [];
+let calendarMonth = new Date(2026, 11, 1);
+let selectedDate = baseDate;
+let chat;
+let schedulePage = 0;
+const schedulesPerPage = 3;
+
+function openOn(date) {
+  return courses.filter(c => {
+    const [start, end] = c.enrol.split("~");
+    return start <= date && date <= end;
+  });
+}
+function formatPeriod(period) {
+  const [start, end] = period.split("~");
+  const sameYear = start.slice(0, 4) === end.slice(0, 4);
+  const display = value => (sameYear ? value.slice(5) : value).replaceAll("-", ".");
+  return display(start) + " – " + display(end);
+}
+
+function drawCalendar() {
+  const year = calendarMonth.getFullYear(), month = calendarMonth.getMonth();
+  el("month-label").textContent = year+"년 "+(month+1)+"월";
+  const prefix = year+"-"+String(month+1).padStart(2,"0")+"-";
+  const first = new Date(year,month,1).getDay();
+  const days = new Date(year,month+1,0).getDate();
+  const dateOf = day => prefix+String(day).padStart(2,"0");
+  const monthCourses = courses.filter(course => {
+    const [start,end] = course.enrol.split("~");
+    return start <= dateOf(days) && end >= dateOf(1);
+  }).sort((a,b)=>a.enrol.split("~")[1].localeCompare(b.enrol.split("~")[1]) || a.id-b.id);
+  // 접수 기간이 같은 강좌는 한 줄로 묶습니다.
+  const groups = [], byPeriod = new Map();
+  for(const course of monthCourses) {
+    let group = byPeriod.get(course.enrol);
+    if(!group) {byPeriod.set(course.enrol, group={enrol:course.enrol, courses:[]}); groups.push(group);}
+    group.courses.push(course);
+  }
+  // 강좌가 많이 묶인 기간을 먼저 보여 줍니다.
+  groups.sort((a,b)=>b.courses.length-a.courses.length || a.enrol.localeCompare(b.enrol));
+  // 묶음을 누르면: 강좌가 하나면 그 강좌를, 여럿이면 그 기간이 걸친 이 달의 첫날을 엽니다.
+  const groupTarget = group => group.courses.length===1
+    ? 'data-detail="'+group.courses[0].id+'"'
+    : 'data-date="'+[group.enrol.split("~")[0], dateOf(1)].sort().pop()+'"';
+  const groupName = group => group.courses.length===1
+    ? group.courses[0].name
+    : group.courses[0].name+" 외 "+(group.courses.length-1)+"개";
+  const pages = Math.ceil(groups.length/schedulesPerPage);
+  schedulePage = Math.min(schedulePage,Math.max(0,pages-1));
+  const offset = schedulePage*schedulesPerPage;
+  const visible = groups.slice(offset,offset+schedulesPerPage);
+  el("schedule-key").innerHTML = visible.map((group, lane) =>
+    '<button class="key-item lane-' + lane + '" ' + groupTarget(group) + '>' +
+    '<span class="lane-letter">' + "ABC"[lane] + '</span><span><strong>접수 ' +
+    formatPeriod(group.enrol) + '</strong><small>' + escapeText(groupName(group)) +
+    '</small></span></button>'
+  ).join("");
+  const html = ["일","월","화","수","목","금","토"].map(d=>'<span class="week-label">'+d+'</span>');
+  for(let weekStart=1-first; weekStart<=days; weekStart+=7) {
+    const week = [];
+    for(let col=0;col<7;col++) {
+      const day = weekStart+col;
+      const position = 'style="grid-column:'+(col+1)+'"';
+      if(day<1 || day>days) {
+        week.push('<span class="pad-day" '+position+'></span>');
+      } else {
+        const date = dateOf(day);
+        week.push('<button class="month-day" '+position+' data-date="'+date+'" aria-label="'+date+'" aria-pressed="'+(date===selectedDate)+'"><span class="day-number">'+day+'</span></button>');
+      }
+    }
+    visible.forEach((group,lane)=>{
+      const [start,end] = group.enrol.split("~");
+      const left = [start,dateOf(Math.max(1,weekStart))].sort().pop();
+      const right = [end,dateOf(Math.min(days,weekStart+6))].sort()[0];
+      if(left>right) return;
+      const startCol = Number(left.slice(-2))-weekStart+1;
+      const endCol = Number(right.slice(-2))-weekStart+2;
+      const label = '<b>'+"ABC"[lane]+'</b><span>'+escapeText(groupName(group))+'</span>';
+      const names = group.courses.slice(0,3).map(c=>c.name).join(", ")+(group.courses.length>3?" 등":"");
+      const title = escapeText('접수 기간 '+start+' ~ '+end+' · 강좌 '+group.courses.length+'개: '+names);
+      const shape = (left===start?' begins':'')+(right===end?' ends':'');
+      week.push('<button class="range-bar lane-'+lane+shape+'" style="grid-column:'+startCol+'/'+endCol+';grid-row:'+(lane+2)+'" '+groupTarget(group)+' aria-label="'+title+'" title="'+title+'">'+label+'</button>');
+    });
+    html.push('<div class="range-week">'+week.join("")+'</div>');
+  }
+  el("calendar").innerHTML=html.join("");
+  el("schedule-count").textContent=groups.length
+    ? "접수 기간 "+groups.length+"개 중 "+(offset+1)+"–"+(offset+visible.length)+"번째 · 강좌 "+monthCourses.length+"개"
+    : "이번 달 자료에 접수 일정이 없어요.";
+  el("schedule-prev").disabled=schedulePage===0;
+  el("schedule-next").disabled=schedulePage+1>=pages;
+  const matches=openOn(selectedDate);
+  const [,m,d]=selectedDate.split("-").map(Number);
+  el("day-summary").innerHTML='<div class="day-head"><h3>'+m+'월 '+d+'일 접수 강좌 · '+matches.length+'개</h3>'+
+    (matches.length?'<button id="ask-day">채팅으로 전체 보기 ›</button>':'')+'</div>'+
+    (matches.length?'<div class="day-courses">'+matches.slice(0,3).map(c=>'<button class="course" data-detail="'+c.id+'"><strong>'+escapeText(c.name)+'</strong><small>'+escapeText(c.area)+' · '+money(c.fee)+' · '+escapeText(c.enrol)+'</small></button>').join("")+'</div>':'<p class="day-empty">자료에서 이 날짜에 접수하는 강좌를 찾지 못했어요.</p>');
+}
+function showPage(home) {
+  el("home-view").hidden=!home;
+  el("chat-view").hidden=home;
+  el("chat-composer").hidden=home;
+  el("page-title").textContent=home?"홈":"서울시 공공강좌 탐색 도우미";
+  el("page-icon").innerHTML=icon(home?"home":"chat");
+  el("home-nav").setAttribute("aria-current",home?"page":"false");
+  if(home) el("history").querySelectorAll("[aria-current]").forEach(entry=>entry.removeAttribute("aria-current"));
+  setMenu(false);
+}
+function trace(steps, tools = []) {
+  return '<details class="trace"><summary>답변 근거와 처리 과정</summary><p>시안 경로 · '+["질문 분류",...steps,"화면 표시"].join(" → ")+'</p><p>도구 호출 예시 · '+(tools.join(", ")||"없음")+'</p></details>';
+}
+function reply(content, steps, tools, course) {
+  chat.messages.push({role:"bot",pose:coursePose(course),html:content+trace(steps,tools)});
+}
+function messageHtml(m) {
+  if(m.role==="user") return '<article class="msg user" aria-label="내 질문"><p class="bubble">'+escapeText(m.text)+'</p></article>';
+  return '<article class="msg"><div class="speaker">'+clay(m.pose || "wave")+'탐색 도우미</div><div class="reply">'+m.html+'</div></article>';
+}
+function render() {
+  const thread = el("thread");
+  const empty = chat.messages.length===0;
+  // 새 대화에서는 예시 질문을 입력창에 흐리게 띄워 줍니다.
+  el("question").placeholder = empty ? exampleQuestion : "메시지를 입력하세요";
+  thread.innerHTML = (empty ? el("welcome").innerHTML : chat.messages.map(messageHtml).join(""));
+  if (empty) {
+    thread.querySelector("#welcome-courses").innerHTML = courseRows(welcomeCourses(6), 0, false, true);
+  }
+  el("history").innerHTML = chats.map((c,i)=>!c.messages.length ? "" : '<button class="history-entry" data-chat="'+i+'" aria-current="'+(c===chat)+'">'+icon("chat")+'<span>'+escapeText(c.title)+'</span></button>').join("") || '<p class="history-empty">질문하면 이곳에 대화가 쌓여요.</p>';
+  // 이전 답변의 상대 번호는 새 검색 결과를 가리키지 않도록 합니다.
+  const replies = thread.querySelectorAll(".msg");
+  replies.forEach((item, index) => {
+    if(index < replies.length-1) item.querySelectorAll("[data-ask]").forEach(button => button.hidden = true);
+  });
+  thread.querySelectorAll("[data-save]").forEach(button => {
+    const on = saved.has(Number(button.dataset.save));
+    // 카드의 북마크는 글자 대신 아이콘이라 눌린 상태만 바꿉니다.
+    if(button.classList.contains("ccard-mark")) {
+      button.classList.toggle("on", on);
+      button.setAttribute("aria-pressed", String(on));
+      return;
+    }
+    button.textContent = on ? "관심 해제" : "관심 강좌 저장";
+  });
+  el("saved-count").textContent = saved.size;
+  const view = thread.parentElement;
+  view.scrollTop = empty ? 0 : view.scrollHeight;
+}
+function startChat() {
+  if(!chat || chat.messages.length) {
+    chat={title:"강좌 상담",region:"",age:null,deferred:null,messages:[],pool:[],shown:[],selected:null,pending:""};
+    chats.unshift(chat);
+  }
+  el("question").value=""; showPage(false); render();
+}
+function setMenu(open) {
+  el("shell").classList.toggle("nav-open",open);
+  document.querySelector(".mobile-menu").setAttribute("aria-expanded",String(open));
+}
+function attributes(c) {
+  return [["장소",c.area+" "+c.room],["요일·시간",c.hours],["수강료",money(c.fee)],["접수 기간",c.enrol],["교육 기간",c.term],["수준",c.name.match(/초급|기초|중급|고급/)?.[0]||"확인 필요"]];
+}
+// 강좌 이름에서 급수와 차수를 떼어 "어떤 종류인지"만 남깁니다.
+function courseKind(name) {
+  return name
+    .replace(/\d+년\s*\d분기\s*/, "")
+    .replace(/\(.*?\)/g, "")
+    .replace(/[A-Za-z\d]/g, "")
+    .replace(/초급|중급|고급|기초|주간|야간|부/g, "")
+    .replace(/교실|수업|회화/g, "")
+    .replace(/\s+/g, "") || name;
+}
+// 새 대화 화면에 보여 줄 강좌. 오늘 접수 중인 것 가운데 종류가 겹치지 않게,
+// 활동 분야(운동·어학)를 번갈아 골라 어떤 수업이 있는지 두루 보이게 합니다.
+function welcomeCourses(limit=6) {
+  const open=courses.filter(c=>{const [start,end]=c.enrol.split("~");return start<=baseDate&&baseDate<=end;});
+  const pool=open.length?open:courses;
+  const byCategory=new Map();
+  const kinds=new Set();
+  for(const course of pool) {
+    const kind=course.category+"/"+courseKind(course.name);
+    if(kinds.has(kind)) continue;
+    kinds.add(kind);
+    if(!byCategory.has(course.category)) byCategory.set(course.category,[]);
+    byCategory.get(course.category).push(course);
+  }
+  const queues=[...byCategory.values()];
+  const picked=[];
+  while(picked.length<limit && queues.some(queue=>queue.length)) {
+    for(const queue of queues) {
+      if(!queue.length || picked.length===limit) continue;
+      picked.push(queue.shift());
+    }
+  }
+  return picked;
+}
+function courseRows(list, offset=0, numbered=true, compact=false) {
+  // 강좌 목록은 조건과 알림 버튼을 담은 가로 배열 카드로 보여 줍니다.
+  // compact 는 어떤 종류가 있는지만 훑는 자리(새 대화 화면)에서 씁니다.
+  const cards = list.map((c,i)=>{
+    const number=offset+i+1;
+    const name=escapeText(c.name);
+    const period=c.enrol.split("~");
+    // 같은 해면 끝 날짜의 연도를 줄여 한 줄에 들어가게 합니다.
+    const until=period[0].slice(0,4)===period[1].slice(0,4)?period[1].slice(5):period[1];
+    const head=compact
+      ? '<span class="ccard-kind '+(c.category==="어학"?"kind-lang":"kind-sport")+'">'+escapeText(c.category)+'</span>'
+      : '<div class="ccard-head">'+
+          '<span class="ccard-kind '+(c.category==="어학"?"kind-lang":"kind-sport")+'">'+escapeText(c.category)+'</span>'+
+          '<button class="ccard-mark'+(saved.has(c.id)?" on":"")+'" data-save="'+c.id+'" aria-pressed="'+saved.has(c.id)+'" aria-label="'+name+' 관심 강좌">'+icon("bookmark")+'</button>'+
+        '</div>';
+    const title='<button class="ccard-title" data-detail="'+c.id+'"><strong>'+(numbered?number+". ":"")+name+'</strong> '+source(c)+'</button>';
+    if(compact) return '<article class="ccard compact"><div class="ccard-body">'+head+title+'</div></article>';
+    return '<article class="ccard">'+
+      '<div class="ccard-body">'+
+        head+
+        title+
+        '<ul class="ccard-facts">'+
+          '<li>'+icon("pin")+'<span>'+escapeText(c.area+" "+c.room)+'</span></li>'+
+          '<li>'+icon("clock")+'<span>'+escapeText(c.hours)+'</span></li>'+
+          '<li>'+icon("price")+'<span>'+money(c.fee)+'</span></li>'+
+        '</ul>'+
+        '<div class="ccard-enrol">'+icon("calendar")+'<span>접수 '+escapeText(period[0])+' ~ '+escapeText(until)+'</span></div>'+
+        '<button class="ccard-alert" data-alert="'+c.id+'">'+icon("bell")+'모집 알림</button>'+
+      '</div>'+
+    '</article>';
+  }).join("");
+  return '<div class="ccard-grid'+(compact?" compact":"")+'">'+cards+'</div>';
+}
+function listActions() {
+  const controls=[];
+  if(chat.shown.length>1) controls.push(askButton("1번과 2번 비교해줘"));
+  if(chat.shown.length) controls.push(askButton("모집 알림 등록해줘","모집 알림 확인"));
+  if(chat.shown.length<chat.pool.length) controls.push(askButton("다음 강좌 보여줘","다음 강좌 보기"));
+  return '<div class="quick">'+controls.join("")+'</div>';
+}
+function showDetails(c, mode, fromSearch=false) {
+  chat.selected=c; chat.pending="";
+  const path=fromSearch?["강좌 검색"]:["이전 대화 확인"];
+  const name=escapeText(c.name);
+  let content='<p><b>'+name+'</b> '+source(c)+'</p>';
+  if(mode==="alert") {
+    content+='<p>접수 기간은 '+c.enrol+'입니다. 자료에 모집 시작 시각과 개별 신청 주소가 없어 모집 알림 등록을 보류했어요. 다음 모집 일정은 기관에서 확인해 주세요.</p>'+official;
+    reply(content,[...path,"알림 대상 판단","관심 강좌 알림 등록","답변 생성"],[fileTool],c);return;
+  }
+  if(mode==="enrol") {
+    const days=Math.round((Date.parse(c.enrol.split("~")[1])-Date.parse(baseDate))/86400000);
+    const deadline=days>0?'마감까지 '+days+'일 남았어요':days===0?'오늘 마감해요':'마감 후 '+(-days)+'일 지났어요';
+    content+='<p>접수 기간은 <b>'+c.enrol+'</b>입니다. 시안 기준일(2026. 12. 23.) 기준으로 '+deadline+'. [도구]</p><p>자료에 개별 신청 주소가 없어 광진구청 안내로 연결해요.</p>'+official;
+  } else {
+    content+='<dl>'+attributes(c).map(([k,v])=>'<dt>'+k+'</dt><dd>'+escapeText(v)+'</dd>').join("")+'</dl>';
+  }
+  if(chat.age!==null) content+='<p>이 강좌의 수강 대상 연령은 자료에 없어 '+chat.age+'세 신청 가능 여부는 기관 안내에서 확인해 주세요.</p>';
+  content+='<div class="quick"><button data-save="'+c.id+'">'+(saved.has(c.id)?"관심 해제":"관심 강좌 저장")+'</button><button data-alert="'+c.id+'">모집 알림 확인</button></div>';
+  reply(content,[...path,...(mode==="enrol"?["모집·신청 안내"]:[]),"근거 확인","답변 생성"],mode==="enrol"?[fileTool,"날짜 계산 도구"]:[fileTool],c);
+}
+function compare(list) {
+  chat.pending="";
+  if(list.length<2) {
+    reply("<p>비교할 강좌가 두 개 이상 필요해요. 동네나 활동을 바꿔 검색해 주세요.</p>",["이전 대화 확인","조건 비교·추천","답변 생성"]);return;
+  }
+  const header=list.map(c=>'<th>'+escapeText(c.name)+' '+source(c)+'</th>').join("");
+  const rows=attributes(list[0]).map(([key],i)=>'<tr><th>'+key+'</th>'+list.map(c=>'<td>'+escapeText(attributes(c)[i][1])+'</td>').join("")+'</tr>').join("");
+  reply('<p>강좌별 수강 조건을 비교했어요.</p><div class="tabscroll"><table><thead><tr><th>조건</th>'+header+'</tr></thead><tbody>'+rows+'</tbody></table></div>',["이전 대화 확인","조건 비교·추천","근거 확인","답변 생성"],[fileTool],list[0]);
+}
+function askChoice(mode) {
+  chat.pending=mode;
+  const text=mode==="alert"?"어느 강좌의 모집 알림을 확인할까요?":"어느 강좌를 확인할까요?";
+  reply('<p>'+text+' 강좌 이름이나 번호를 알려주세요.</p>'+courseRows(chat.shown),["이전 대화 확인",...(mode==="alert"?["알림 대상 판단"]:[]),"강좌 선택 요청","답변 생성"]);
+}
+function numbers(q) {
+  const aliases={"첫":1,"한":1,"두":2,"세":3,"네":4,"다섯":5,"여섯":6};
+  return [...q.matchAll(/(\d+)\s*번(?:째)?|(첫|한|두|세|네|다섯|여섯)\s*번째/g)].map(m=>Number(m[1]||aliases[m[2]]));
+}
+const areas=[...new Set(courses.map(c=>c.area))];
+const districts = "종로구 중구 용산구 성동구 광진구 동대문구 중랑구 성북구 강북구 도봉구 노원구 은평구 서대문구 마포구 양천구 강서구 구로구 금천구 영등포구 동작구 관악구 서초구 강남구 송파구 강동구".split(" ");
+const coveredDistricts = new Set(courses.map(c=>c.district));
+function requestedRegion(text) {
+  const compact=text.replace(/\s+/g,"");
+  const district=districts.find(d=>compact.includes(d));
+  const area=areas.find(a=>compact.includes(a)) || areas.map(a=>a.replace(/\d+/g,"")).find(a=>compact.includes(a));
+  if(district) return area && coveredDistricts.has(district) ? area : district;
+  if(area) return area;
+  if(/서울(?:시)?전체|구전체|지역전체/.test(compact) || /^서울(?:특별시|시)?$/.test(compact)) return "서울 전체";
+  return "";
+}
+const activity=["필라테스","영어회화","일본어회화","영어","일본어","탁구","요가","줌바","라인댄스","댄스","근력","에어로빅","단전도","국선도","체조","노래"];
+function findCourses(q, relative, day = baseDate) {
+  const explicitArea=requestedRegion(q);
+  const area=explicitArea || chat.region;
+  const matchesRegion=c=>area==="서울 전체" || c.district===area || c.area===area || c.area.replace(/\d+/g,"")===area;
+  const subject=activity.find(s=>q.includes(s));
+  const named=courses.filter(c=>q.includes(c.name)).sort((a,b)=>b.name.length-a.name.length)[0];
+  const level=q.match(/초급|기초|중급|고급/)?.[0];
+  const wrongArea=[...q.matchAll(/[가-힣]+구(?=에서|의|에|\s|$)/g)].some(m=>!["광진구","탁구"].includes(m[0]));
+  const weekday=q.match(/([월화수목금토일])요일/)?.[1];
+  const bound=q.match(/(\d+(?:\.\d+)?)\s*(만)?\s*원\s*(이하|미만|이상)/);
+  const budget=bound?Number(bound[1])*(bound[2]?10000:1):0;
+  const unavailable=/수영|테니스|축구|농구|배드민턴|독일어|스페인어|중국어|프랑스어/.exec(q)?.[0];
+  if(unavailable && !courses.some(c=>c.name.includes(unavailable))) return [];
+  const domain=explicitArea||subject||named||level||weekday||bound||/전체|운동|어학|외국어|모든 강좌|광진구|오전|오후|저녁|평일|주말|야간|접수 중|모집 중|\d{1,2}월\s*\d{1,2}일/.test(q);
+  if((wrongArea&&!explicitArea)||(!domain&&!relative)) return [];
+  return (relative?chat.pool:courses).filter(c=>{
+    const hours=[...c.hours.matchAll(/(\d{2}):\d{2}\s*~/g)].map(m=>Number(m[1]));
+    const [start,end]=c.enrol.split("~");
+    return matchesRegion(c)&&(!subject||c.name.includes(subject))&&(!named||c.name.includes(named.name))&&
+      (!level||c.name.includes(level))&&(!weekday||c.hours.includes(weekday))&&
+      (!/운동/.test(q)||c.category==="운동")&&(!/어학|외국어/.test(q)||c.category==="어학")&&
+      (!/저녁|야간|퇴근/.test(q)||hours.some(h=>h>=18))&&(!/오전|아침/.test(q)||hours.some(h=>h<12))&&
+      (!/오후/.test(q)||hours.some(h=>h>=12&&h<18))&&(!/평일/.test(q)||/[월화수목금]/.test(c.hours))&&
+      (!/주말/.test(q)||/[토일]/.test(c.hours))&&(!/무료/.test(q)||c.fee===0)&&
+      (!bound||(bound[3]==="미만"?c.fee<budget:bound[3]==="이상"?c.fee>=budget:c.fee<=budget))&&
+      (!/접수 중|모집 중/.test(q)||(start<=day&&day<=end))&&(!/모집 예정|접수 예정/.test(q)||start>baseDate);
+  });
+}
+function search(q, mode, relative=false) {
+  const onDate=q.match(/(?:(\d{4})년\s*)?(\d{1,2})월\s*(\d{1,2})일/);
+  if(onDate) {
+    const year=Number(onDate[1] || calendarMonth.getFullYear());
+    calendarMonth=new Date(year,Number(onDate[2])-1,1);
+    selectedDate=year+"-"+onDate[2].padStart(2,"0")+"-"+onDate[3].padStart(2,"0");
+  }
+  const found=findCourses(q,relative,onDate ? selectedDate : baseDate);
+  const listed=onDate ? found.filter(c=>{
+    const [start,end]=c.enrol.split("~");
+    return start<=selectedDate && selectedDate<=end;
+  }) : found;
+  const recommend=/추천|저렴|싼|낮은/.test(q);
+  if(recommend) listed.sort((a,b)=>a.fee-b.fee||a.id-b.id);
+  chat.pool=listed; chat.shown=listed.slice(0,3);chat.selected=null;chat.pending="";
+  drawCalendar();
+  if(!listed.length) {
+    const region=requestedRegion(q)||chat.region;
+    const unavailable=districts.includes(region) && !coveredDistricts.has(region);
+    const message=unavailable
+      ? region+' 강좌 자료는 아직 수록되지 않았어요. 현재 수록된 지역은 '+[...coveredDistricts].join(", ")+'입니다. '+region+'청의 공식 강좌 안내에서 일정을 확인해 주세요.'
+      : '현재 수록된 자료에서 조건에 맞는 강좌를 찾지 못했어요. 지역이나 활동을 바꿔 물어보세요.';
+    reply('<p>'+message+'</p>',["강좌 검색","근거 확인","문서 밖 질문 안내"],[fileTool]);return;
+  }
+  if(mode && listed.length===1) {showDetails(listed[0],mode,true);return;}
+  const first=listed[0];
+  let text=listed.length+'개 강좌를 찾았어요.';
+  if(listed.length>3) text+=' 먼저 세 개를 보여드릴게요.';
+  if(onDate) text=Number(onDate[2])+'월 '+Number(onDate[3])+'일 접수 중인 강좌 '+listed.length+'개를 찾았어요.';
+  if(recommend) text+=' 수강료가 가장 낮은 강좌는 '+escapeText(first.area)+'의 <b>'+escapeText(first.name)+'</b>로, '+money(first.fee)+'입니다. '+source(first);
+  if(mode) {chat.pending=mode;text+=' 어느 강좌인지 번호를 알려주세요.';}
+  reply('<p>'+text+'</p>'+courseRows(chat.shown)+listActions(),["강좌 검색",...(recommend?["조건 비교·추천"]:[]),"근거 확인",...(mode?["강좌 선택 요청"]:[]),"답변 생성"],[fileTool],first);
+}
+function respond(q) {
+  if(/날씨|기온|자격증/.test(q)) {chat.pending="";reply('<p>'+outside+'</p>',["문서 밖 질문 안내"]);return;}
+  if(/취소/.test(q)) {chat.pending="";reply("<p>선택을 취소했어요. 다른 강좌를 물어보세요.</p>",["이전 대화 확인","답변 생성"]);return;}
+  if(/다음 강좌|더 보여/.test(q)&&chat.pool.length) {
+    const offset=chat.shown.length, next=chat.pool.slice(offset,offset+3);
+    chat.shown.push(...next);
+    reply(next.length?'<p>이어서 볼 강좌예요.</p>'+courseRows(next,offset)+listActions():'<p>검색된 강좌를 모두 보여드렸어요.</p>',["이전 대화 확인","답변 생성"]);return;
+  }
+  const ordinals=numbers(q);
+  if(/^\s*\d+\s*$/.test(q)) ordinals.push(Number(q));
+  const mode=/알림/.test(q)?"alert":/접수|신청|모집|마감/.test(q)?"enrol":"";
+  if(ordinals.length) {
+    const list=[...new Set(ordinals)].map(i=>chat.shown[i-1]);
+    if(list.some(c=>!c)) {reply("<p>마지막으로 보여드린 목록에서 해당 번호를 찾지 못했어요. 강좌 이름이나 목록의 번호를 알려주세요.</p>",["이전 대화 확인","강좌 선택 요청","답변 생성"]);return;}
+    if(/비교/.test(q)) {compare(list);return;}
+    if(list.length===1) {showDetails(list[0],mode||chat.pending||"detail");return;}
+    askChoice(mode||chat.pending||"detail");return;
+  }
+  const named=chat.shown.filter(c=>q.includes(c.name));
+  const newSubject=requestedRegion(q)||activity.some(a=>q.includes(a))||areas.some(a=>q.includes(a))||courses.some(c=>q.includes(c.name));
+  const relative=/이 중|이중|그중|그 중|결과 중/.test(q);
+  if(/비교/.test(q)&&chat.shown.length&&(!newSubject||named.length>1)) {compare(named.length>1?named:chat.shown);return;}
+  if(named.length===1&&(mode||chat.pending)&&!/(찾아|검색)/.test(q)) {showDetails(named[0],mode||chat.pending);return;}
+  if(!newSubject&&!relative&&(mode||/이 강좌|그 강좌|상세|얼마/.test(q))&&!/예정|모집 중|접수 중/.test(q)) {
+    const target=chat.selected||(chat.shown.length===1?chat.shown[0]:null);
+    if(target) showDetails(target,mode||"detail"); else askChoice(mode||"detail");
+    return;
+  }
+  const selectionMode=chat.pending && newSubject && !/찾아|추천|검색|알려|다른/.test(q)?chat.pending:"";
+  search(q,mode||selectionMode,relative);
+}
+function profileReady() {
+  return Boolean(chat.region) && chat.age !== null;
+}
+function profileQuestion() {
+  // 예시 문구는 입력창에 흐리게 띄우므로 버튼으로 또 보여 주지 않습니다.
+  if(!chat.region && chat.age===null) return '<p>지역, 나이, 듣고 싶은 수업을 알려주세요.</p>';
+  if(!chat.region) return "<p>서울의 어느 구에서 찾아볼까요? 모든 구를 보려면 ‘서울 전체’라고 입력해 주세요.</p>";
+  return "<p>수강할 분은 몇 살인가요? ‘28세’처럼 숫자로 알려주세요.</p>";
+}
+function collectProfile(text, action) {
+  // 달력에서 넘어온 강좌명과 날짜는 사용자의 지역·나이 응답과 구분합니다.
+  if(action) {
+    chat.deferred={text,action};
+  } else {
+    const age=text.match(/(?<![\d.\-])(\d{1,3})\s*(?:세|살)/) || text.trim().match(/^(\d{1,3})$/);
+    if(age) chat.age=Number(age[1]);
+    const region=requestedRegion(text);
+    if(region) chat.region=region;
+    if(activity.some(a=>text.includes(a)) || /강좌.*(?:찾아|추천)/.test(text)) {
+      chat.deferred={text,action:null};
+    }
+  }
+  if(!profileReady()) {
+    chat.messages.push({role:"bot",html:profileQuestion()});
+    return;
+  }
+  const deferred=chat.deferred;
+  chat.deferred=null;
+  const summary='<p><b>'+escapeText(chat.region)+' · '+chat.age+'세</b>로 기억할게요.</p>';
+  if(!deferred) chat.messages.push({role:"bot",html:summary+greeting});
+  if(deferred) {
+    chat.title=deferred.text;
+    if(deferred.action) deferred.action(); else respond(deferred.text);
+  } else {
+    chat.title=chat.region+" 강좌 상담";
+  }
+}
+function turn(text, action) {
+  if(!text.trim()) return;
+  if(!chat.messages.length && !action) chat.messages.push({role:"bot",html:profileQuestion()});
+  chat.messages.push({role:"user",text});
+  showPage(false);
+  if(!profileReady()) collectProfile(text,action);
+  else {
+    if(chat.title===chat.region+" 강좌 상담") chat.title=text;
+    if(action) action(); else respond(text);
+  }
+  el("question").value="";render();
+}
+function showSaved() {
+  el("saved-list").innerHTML=[...saved].map(id=>{
+    const c=byId(id);
+    return '<div class="saved-row"><button class="course" data-detail="'+id+'">'+escapeText(c.name)+' · '+c.area+'</button><button class="action" data-remove="'+id+'">해제</button></div>';
+  }).join("")||"<p>강좌 상세 답변에서 ‘관심 강좌 저장’을 눌러 보세요.</p>";
+  if(!el("modal").open) el("modal").showModal();
+}
+el("form").onsubmit=e=>{e.preventDefault();turn(el("question").value.trim());};
+document.addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b) return;
+  if(b.dataset.ask) turn(b.dataset.ask);
+  else if(b.dataset.detail) {
+    const c=byId(b.dataset.detail);
+    if(el("modal").open) el("modal").close();
+    if(!el("home-view").hidden) startChat();
+    const mode=chat.pending||"detail";
+    turn(c.area+" "+c.name+" "+(mode==="alert"?"모집 알림 확인":"자세히 알려줘"),()=>showDetails(c,mode));
+  } else if(b.dataset.alert) {
+    const c=byId(b.dataset.alert);turn(c.name+" 모집 알림 확인해줘",()=>showDetails(c,"alert"));
+  } else if(b.dataset.save) {
+    const id=Number(b.dataset.save), remove=saved.has(id), c=byId(id);
+    if(remove) saved.delete(id);else saved.add(id);
+    turn(c.name+(remove?" 관심 해제":" 관심 강좌에 저장해줘"),()=>{
+      reply('<p>'+escapeText(c.name)+(remove?' 강좌를 관심 목록에서 해제했어요.':' 강좌를 관심 목록에 저장했어요. 이 화면을 열어 둔 동안 확인할 수 있어요.')+'</p>',["이전 대화 확인","답변 생성"]);
+    });
+  } else if(b.dataset.remove) {saved.delete(Number(b.dataset.remove));el("saved-count").textContent=saved.size;showSaved();}
+  else if(b.id==="new") startChat();
+  else if(b.id==="home-nav") showPage(true);
+  else if(b.id==="prev-month"||b.id==="next-month") {
+    schedulePage=0;
+    calendarMonth.setMonth(calendarMonth.getMonth()+(b.id==="prev-month"?-1:1));
+    selectedDate=calendarMonth.getFullYear()+"-"+String(calendarMonth.getMonth()+1).padStart(2,"0")+"-01";
+    drawCalendar();
+  }
+  else if(b.id==="schedule-prev" || b.id==="schedule-next") {
+    schedulePage+=b.id==="schedule-prev"?-1:1;
+    drawCalendar();
+  }
+  else if(b.dataset.date) {
+    selectedDate=b.dataset.date;
+    drawCalendar();
+    el("calendar").querySelector('[data-date="'+selectedDate+'"]').focus({preventScroll:true});
+  }
+  else if(b.id==="ask-day") {
+    const [year,month,day]=selectedDate.split("-").map(Number);
+    const text=year+"년 "+month+"월 "+day+"일 접수 중인 강좌 알려줘";
+    startChat();turn(text,()=>search(text,""));
+  }
+  else if(b.id==="saved") {setMenu(false);showSaved();}
+  else if(b.hasAttribute("data-chat")) {chat=chats[Number(b.dataset.chat)];el("question").value="";showPage(false);render();}
+  else if(b.matches(".mobile-menu,.shade")) setMenu(!el("shell").classList.contains("nav-open"));
+  else if(b.matches(".close")) el("modal").close();
+});
+document.addEventListener("keydown",e=>{if(e.key==="Escape") setMenu(false);});
+startChat();
+drawCalendar();
+showPage(true);
