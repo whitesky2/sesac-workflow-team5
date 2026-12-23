@@ -4,7 +4,7 @@ import json
 import os
 import re
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -15,12 +15,16 @@ from langchain.tools import tool
 from langchain_upstage import UpstageEmbeddings
 from sqlalchemy.exc import ProgrammingError
 
+from chat_store import register_notification, take_due_notifications
+
 DATA_DIRECTORY = Path(__file__).resolve().parent / "data" / "docs"
 DEFAULT_SOURCE = DATA_DIRECTORY / "Gwangjin_program.txt"
 RECORD_SEPARATOR = re.compile(r"(?m)^\s*-{5,}\s*$")
 TABLE_NAME = "gwangjin_course_documents"
 EMBEDDING_MODEL = "solar-embedding-2"
 EMBEDDING_VECTOR_SIZE = 1024
+KST = ZoneInfo("Asia/Seoul")
+DEFAULT_START_TIME = time(9, 0)
 DOCUMENT_ID_NAMESPACE = uuid.UUID("e8c4b629-8774-4ff1-bcd9-1ec77ad70c11")
 REQUIRED_FIELDS = (
     "번호",
@@ -260,8 +264,11 @@ def get_today_kst() -> str:
 
 
 @tool
-def days_until_date(target_date: str) -> str:
-    """YYYY-MM-DD 날짜를 받아 KST 오늘부터 남거나 지난 일수를 계산한다."""
+def days_until_date(target_date: str, base_date: str | None = None) -> str:
+    """YYYY-MM-DD 날짜를 받아 기준일부터 남거나 지난 일수를 계산한다.
+
+    기준일을 생략하면 KST 오늘을 사용한다.
+    """
     try:
         target = date.fromisoformat(target_date)
     except ValueError:
@@ -270,10 +277,74 @@ def days_until_date(target_date: str) -> str:
     if target.isoformat() != target_date:
         return "날짜를 YYYY-MM-DD 형식으로 입력해 주세요."
 
-    today = datetime.now(ZoneInfo("Asia/Seoul")).date()
-    difference = (target - today).days
+    if base_date is None:
+        base = datetime.now(KST).date()
+    else:
+        try:
+            base = date.fromisoformat(base_date)
+        except ValueError:
+            return "기준일을 YYYY-MM-DD 형식의 유효한 날짜로 입력해 주세요."
+        if base.isoformat() != base_date:
+            return "기준일을 YYYY-MM-DD 형식으로 입력해 주세요."
+
+    difference = (target - base).days
     if difference > 0:
         return f"대상 날짜까지 {difference}일 남았습니다."
     if difference < 0:
         return f"대상 날짜에서 {abs(difference)}일 지났습니다."
     return "대상 날짜는 오늘입니다."
+
+
+def today_kst() -> date:
+    """기존 KST 오늘 날짜 도구의 결과를 날짜 객체로 반환한다."""
+    return date.fromisoformat(get_today_kst.invoke({}))
+
+
+def days_until(target: date, base: date | None = None) -> int:
+    """기존 날짜 계산 도구를 이용해 대상일까지의 일수를 반환한다."""
+    result = days_until_date.invoke({
+        "target_date": target.isoformat(),
+        "base_date": (base or today_kst()).isoformat(),
+    })
+    if result == "대상 날짜는 오늘입니다.":
+        return 0
+    match = re.search(r"(\d+)일", result)
+    if not match:
+        raise ValueError(result)
+    difference = int(match.group(1))
+    return -difference if "지났습니다" in result else difference
+
+
+@tool
+def register_course_notification(
+    course_number: int,
+    course_name: str,
+    enrol_period: str,
+) -> str:
+    """접수 시작일 오전 9시 기준으로 관심 강좌 알림을 DB에 등록한다."""
+    try:
+        starts_on = date.fromisoformat(enrol_period.split("~", 1)[0].strip())
+    except ValueError as error:
+        raise ValueError("강좌의 신청 시작일을 확인하지 못했어요.") from error
+
+    days_remaining = days_until(starts_on)
+    starts_at = datetime.combine(starts_on, DEFAULT_START_TIME, KST)
+    added = register_notification(
+        _connection_url(),
+        course_number,
+        course_name,
+        starts_at,
+    )
+    if not added:
+        return f"{course_name} 신청 시작 알림이 이미 등록되어 있어요."
+    if days_remaining > 0:
+        return f"{course_name} 신청 시작 알림을 등록했어요. 접수 시작일까지 {days_remaining}일 남았습니다."
+    if days_remaining < 0:
+        return f"{course_name} 신청 시작 알림을 등록했어요. 접수 시작일에서 {-days_remaining}일 지났습니다."
+    return f"{course_name} 신청 시작 알림을 등록했어요. 접수 시작일은 오늘입니다."
+
+
+@tool
+def due_course_notifications() -> list[dict]:
+    """시작 시각이 지난 미표시 알림을 조회하고 표시 완료로 기록한다."""
+    return take_due_notifications(_connection_url(), datetime.now(KST))

@@ -11,8 +11,7 @@ import streamlit as st
 from dotenv import load_dotenv
 
 from chat_store import ChatStoreError, delete_conversation, load_history, save_turn
-from course_app.notifications import due_course_notifications, register_course_notification
-from tools import parse_course_file
+from tools import due_course_notifications, parse_course_file, register_course_notification
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = ROOT / "mockup"
@@ -59,11 +58,11 @@ def handle_history_request(db_url: str, request: dict, records: list[dict[str, s
                 "name": record["강좌명"],
                 "enrol": record["접수기간"],
             }
-            added = register_course_notification(db_url, course)
-            reply["toast"] = (
-                f"{course['name']} 신청 시작 알림을 등록했어요."
-                if added else f"{course['name']} 신청 시작 알림이 이미 등록되어 있어요."
-            )
+            reply["toast"] = register_course_notification.invoke({
+                "course_number": int(course["id"]),
+                "course_name": course["name"],
+                "enrol_period": course["enrol"],
+            })
             return reply
         if entry["operation"] == "check_notifications":
             reply["notifications"] = [
@@ -71,7 +70,7 @@ def handle_history_request(db_url: str, request: dict, records: list[dict[str, s
                     "course_name": item["course_name"],
                     "starts_at": item["starts_at"].isoformat(),
                 }
-                for item in due_course_notifications(db_url)
+                for item in due_course_notifications.invoke({})
             ]
             return reply
         # 화면의 대화 번호를 DB 삭제 권한으로 쓰지 않도록 서버가 별도 번호를 발급한다.
