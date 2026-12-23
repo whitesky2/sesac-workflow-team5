@@ -1,0 +1,53 @@
+[
+  {
+    "region": "자양4동",
+    "course_name": "요가교실(야간)",
+    "education_period": "2026-10-01~2026-12-31",
+    "schedule": "화+목 19:30 ~ 20:30",
+    "eligibility": "광진구민 누구나",
+    "method": "방문 접수",
+    "application_period": "2026-09-11 09:00 ~ 2026-12-31 18:00",
+    "url": "https://www.gwangjin.go.kr/atdrc/pgm/jachi/view.do?progrmSn=7979&dongCd=13&menuNo=1200005"
+  },
+  {
+    "region": "자양4동",
+    "course_name": "요가교실(주간)",
+    "education_period": "2026-10-01~2026-12-31",
+    "schedule": "월+수+금 09:00 ~ 10:00",
+    "eligibility": "광진구민 누구나",
+    "method": "방문 접수",
+    "application_period": "2026-09-10 09:00 ~ 2026-12-31 00:00",
+    "url": "https://www.gwangjin.go.kr/atdrc/pgm/jachi/view.do?progrmSn=7982&dongCd=13&menuNo=1200005"
+  },
+  {
+    "region": "구의1동",
+    "course_name": "요가(3)",
+    "education_period": "2026-10-01~2026-12-31",
+    "schedule": "월+수 15:00 ~ 16:30",
+    "eligibility": "광진구민 누구나",
+    "method": "방문 접수",
+    "application_period": "2026-09-14 09:00 ~ 2026-12-31 18:00",
+    "url": "https://www.gwangjin.go.kr/atdrc/pgm/jachi/view.do?progrmSn=8094&dongCd=06&menuNo=1200005"
+  },
+  {
+    "region": "구의1동",
+    "course_name": "요가(2)",
+    "education_period": "2026-10-01~2026-12-31",
+    "schedule": "화+목 11:00 ~ 12:30",
+    "eligibility": "광진구민 누구나",
+    "method": "방문 접수",
+    "application_period": "2026-09-14 09:00 ~ 2026-12-31 18:00",
+    "url": "https://www.gwangjin.go.kr/atdrc/pgm/jachi/view.do?progrmSn=8093&dongCd=06&menuNo=1200005"
+  },
+  {
+    "region": "구의3동",
+    "course_name": "요가",
+    "education_period": "2026-10-01~2026-12-31",
+    "schedule": "화+목 09:00 ~ 09:50",
+    "eligibility": "광진구민 누구나",
+    "method": "방문 접수",
+    "application_period": "2026-09-17 08:00 ~ 2026-12-31 00:00",
+    "official_fee": "60000",
+    "url": "https://www.gwangjin.go.kr/atdrc/pgm/jachi/view.do?progrmSn=7994&dongCd=08&menuNo=1200005"
+  }
+]

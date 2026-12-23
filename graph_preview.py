@@ -1,11 +1,11 @@
 import streamlit as st
 
-from graph import evidence_routes, graph, intent_routes, search_routes
+from graph import evidence_routes, graph, intent_routes, recommendation_routes, search_routes
 
 
 st.set_page_config(page_title="조건 비교·추천 그래프")
 st.title("조건 비교·추천 그래프")
-st.caption("조건은 하나만 지정해도 됩니다. 근거가 있을 때만 추천합니다. 실제 RAG 검색 도구는 연결 대기 중입니다.")
+st.caption("조건은 하나만 지정해도 됩니다. 검색 결과에 근거가 있을 때만 추천합니다.")
 
 # 컴파일된 그래프의 실제 엣지로 구조도를 그린다.
 structure = graph.get_graph()
@@ -13,6 +13,7 @@ routes_by_node = {
     "질문 분류": intent_routes,
     "강좌 검색": search_routes,
     "근거 확인": evidence_routes,
+    "조건 비교·추천": recommendation_routes,
 }
 connections = []
 for edge in structure.edges:
@@ -61,7 +62,7 @@ if submitted:
         else:
             st.success(f"분류 결과 · {result['intent']}")
             st.caption("지난 노드 · " + " → ".join(visited))
-            st.caption("호출한 팀 도구 · 없음")
+            st.caption("호출한 팀 도구 · " + (", ".join(result.get("called_tools", [])) or "없음"))
             if "conditions" in result:
                 st.write("추출된 조건")
                 labels = {
@@ -87,7 +88,25 @@ if submitted:
                 for item in result["recommendations"]:
                     st.markdown(f"**{item['course'].get('강좌명', '강좌')}** {item['source']}")
                     st.write(item["reason"])
-                    st.table([item["course"]])
+            if result.get("enrollment_guides"):
+                st.subheader("모집·신청 안내")
+                for guide in result["enrollment_guides"]:
+                    st.markdown(f"**{guide['course_name']}** {guide['source']}")
+                    if guide["details"]:
+                        st.table([
+                            {"항목": label, "내용": value}
+                            for label, value in guide["details"].items()
+                        ])
+                    if guide["application_url"]:
+                        st.link_button("신청 페이지 열기", guide["application_url"])
+                    if guide.get("notice_url"):
+                        st.caption("공식 모집 정보 출처 · " + guide["notice_source"])
+                        st.link_button("공식 모집 공고 열기", guide["notice_url"])
+                    if guide.get("programs_url"):
+                        st.link_button("광진구 자치회관 프로그램 신청 목록", guide["programs_url"])
+                    if guide["missing_fields"]:
+                        missing = ", ".join(guide["missing_fields"])
+                        st.caption(f"{missing} 정보는 자료에서 찾지 못했습니다. 해당 기관의 공식 강좌 안내 페이지에서 확인해 주세요.")
             if "answer" in result:
                 st.write(result["answer"])
             with st.expander("실행 후 State 확인"):

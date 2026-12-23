@@ -6,6 +6,7 @@ from nodes import (
     compare_and_recommend,
     course_notification,
     extract_conditions,
+    guide_enrollment,
     no_matching_evidence,
     outside_scope,
     search_courses,
@@ -23,6 +24,7 @@ builder.add_node("조건 추출", extract_conditions)
 builder.add_node("강좌 검색", search_courses)
 builder.add_node("근거 확인", check_evidence)
 builder.add_node("조건 비교·추천", compare_and_recommend)
+builder.add_node("모집·신청 안내", guide_enrollment)
 builder.add_node("근거 없음 안내", no_matching_evidence)
 builder.add_node("문서 밖 질문 안내", outside_scope)
 
@@ -42,7 +44,8 @@ builder.add_edge("course_notification", END)
 builder.add_edge("조건 추출", "강좌 검색")
 search_routes = {
     "검색 완료": "근거 확인",
-    "검색 도구 연결 대기": END,
+    "지역 자료 없음": END,
+    "검색 실패": END,
 }
 builder.add_conditional_edges("강좌 검색", lambda state: state["search_status"], search_routes)
 
@@ -55,7 +58,16 @@ builder.add_conditional_edges(
     lambda state: "근거 있음" if state["has_evidence"] else "근거 없음",
     evidence_routes,
 )
-builder.add_edge("조건 비교·추천", END)
+recommendation_routes = {
+    "추천 강좌 있음": "모집·신청 안내",
+    "추천 강좌 없음": END,
+}
+builder.add_conditional_edges(
+    "조건 비교·추천",
+    lambda state: "추천 강좌 있음" if state.get("recommendations") else "추천 강좌 없음",
+    recommendation_routes,
+)
+builder.add_edge("모집·신청 안내", END)
 builder.add_edge("근거 없음 안내", END)
 builder.add_edge("문서 밖 질문 안내", END)
 
