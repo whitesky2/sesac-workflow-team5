@@ -7,6 +7,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 SCHEMA_FILE = Path(__file__).parent / "supabase/migrations/202612230001_chat_history.sql"
+NOTIFICATION_SCHEMA_FILE = Path(__file__).parent / "supabase/migrations/202612230002_course_notifications.sql"
 INSERT_TURN = """
     insert into course_chat.turns (turn_id, conversation_id, turn_number, messages)
     select %s, %s, coalesce(max(turn_number), 0) + 1, %s
@@ -96,3 +97,57 @@ def load_history(db_url: str) -> list[dict]:
          "number": number, "messages": messages}
         for db_id, key, turn_id, number, messages in rows
     ]
+
+
+def register_notification(
+    db_url: str, course_number: int, course_name: str, starts_at
+) -> bool:
+    """강좌와 시작 시각이 같은 중복 알림은 한 번만 저장한다."""
+    query = """
+        insert into course_chat.notifications (course_number, course_name, starts_at)
+        values (%s, %s, %s)
+        on conflict (course_number, starts_at) do nothing
+        returning id
+    """
+    try:
+        with _connect(db_url) as connection:
+            try:
+                with connection.transaction():
+                    result = connection.execute(query, (course_number, course_name, starts_at))
+            except (psycopg.errors.UndefinedTable, psycopg.errors.InvalidSchemaName):
+                connection.execute("select pg_advisory_xact_lock(827014229)")
+                connection.execute(NOTIFICATION_SCHEMA_FILE.read_text(encoding="utf-8"))
+                result = connection.execute(query, (course_number, course_name, starts_at))
+            return result.fetchone() is not None
+    except psycopg.errors.InsufficientPrivilege as error:
+        raise ChatStoreError("신청 알림 테이블의 생성 또는 쓰기 권한을 확인해 주세요.") from error
+    except psycopg.Error as error:
+        raise ChatStoreError("신청 알림을 저장하지 못했어요. 다시 시도해 주세요.") from error
+
+
+def take_due_notifications(db_url: str, now) -> list[dict]:
+    """도래한 미표시 알림을 잠그고 표시 완료 상태로 한 번에 반환한다."""
+    query = """
+        with due as (
+            select id from course_chat.notifications
+            where starts_at <= %s and shown_at is null
+            order by starts_at, id
+            for update skip locked
+            limit 20
+        )
+        update course_chat.notifications notification
+        set shown_at = %s
+        from due
+        where notification.id = due.id
+        returning notification.course_name, notification.starts_at, notification.application_url
+    """
+    try:
+        with _connect(db_url) as connection:
+            return [
+                {"course_name": name, "starts_at": starts_at, "application_url": url}
+                for name, starts_at, url in connection.execute(query, (now, now)).fetchall()
+            ]
+    except (psycopg.errors.UndefinedTable, psycopg.errors.InvalidSchemaName):
+        return []
+    except psycopg.Error as error:
+        raise ChatStoreError("신청 시작 알림을 확인하지 못했어요.") from error
