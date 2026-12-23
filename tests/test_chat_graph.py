@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import app
+from nodes import search_courses
 from tools import parse_course_file
 
 
@@ -67,6 +68,17 @@ class ChatGraphTests(unittest.TestCase):
                             if int(row["번호"]) in result["course_ids"]))
         self.assertEqual(result["context"]["last_course_ids"], result["course_ids"])
 
+    def test_exercise_category_search_matches_category_and_area(self):
+        result = search_courses({
+            "question": "구의2동에서 들을 수 있는 운동 강좌를 찾아줘",
+            "district": "광진구",
+            "conditions": {"course_type": "운동", "days": None, "time": None, "budget": None},
+        })
+        selected = [row for row in self.records if row["번호"] in {c["번호"] for c in result["courses"]}]
+        self.assertGreaterEqual(len(selected), 3)
+        self.assertTrue(all(row["지역"] == "구의2동" for row in selected))
+        self.assertTrue(all("운동" in row["분류"] for row in selected))
+
     def test_notification_request_does_not_register(self):
         result = self.chat("스포츠댄스 알림 등록해줘")
         self.assertIn("채팅 알림 안내", result["visited_nodes"])
@@ -87,6 +99,15 @@ class ChatGraphTests(unittest.TestCase):
         recruitment = self.chat("스포츠댄스 접수 기간 알려줘")
         self.assertIn("모집·신청 안내", recruitment["visited_nodes"])
         self.assertIn("날짜 계산", recruitment["called_tools"])
+
+    def test_combined_course_information_and_notification_request_shows_course_actions(self):
+        result = self.chat(
+            "자양1동 스포츠댄스 초급의 접수 기간과 신청 페이지를 알려주고 알림을 등록해줘"
+        )
+        self.assertIn("모집·신청 안내", result["visited_nodes"])
+        self.assertTrue(result["course_ids"])
+        self.assertTrue(result["links"])
+        self.assertIn("접수", result["answer"])
 
     def test_outside_and_other_district(self):
         self.assertIn("문서 밖 질문 안내", self.chat("오늘 날씨 어때?")["visited_nodes"])

@@ -65,9 +65,15 @@ def classify_question(state: ChatState) -> dict:
     question = state["question"].strip()
     if not question:
         raise ValueError("질문을 입력해 주세요.")
-    # 채팅에서는 알림을 등록하지 않는다. 홈의 강좌별 버튼으로 안내한다.
+    # 강좌 정보도 함께 요청하면 검색·안내 결과의 강좌 카드에서 알림을 등록할 수 있게 한다.
+    asks_for_course_information = re.search(
+        r"찾아|검색|추천|비교|접수 기간|접수 일정|신청 페이지|수강료|운영 시간|요일|어디에서|언제부터|어떤 강좌",
+        question,
+    )
     if re.search(r"알림|알람", question) and not re.search(r"날씨|기온|음식점|자격증", question):
-        return {"intent": "알림 등록"}
+        if not asks_for_course_information:
+            return {"intent": "알림 등록"}
+        return {"intent": "강좌 문의"}
     previous = state.get("last_course_ids", [])
     if previous:
         ordinal = re.fullmatch(r"\s*(?:(\d+)\s*번(?:째)?|(첫|두|세|네|다섯|여섯)\s*번째)(?:로|요|를.*|\s*알려.*)?\s*", question)
@@ -140,12 +146,14 @@ def search_courses(state: ChatState) -> dict:
 
     def matches(row: dict) -> bool:
         name = row["강좌명"].replace(" ", "")
+        category = row.get("분류", "").replace(" ", "")
         area_matches = (not exact_area or row["지역"] == exact_area) and (
             not area_name or re.sub(r"\d+", "", row["지역"]) == area_name
         )
         period = row["접수기간"].split("~")
         date_matches = not today or period[0] <= today <= period[-1]
-        return (not kind or kind in name) and area_matches and date_matches
+        kind_matches = not kind or kind in name or kind in category
+        return kind_matches and area_matches and date_matches
 
     numbers = []
     if os.getenv("SUPABASE_DB_URL"):
