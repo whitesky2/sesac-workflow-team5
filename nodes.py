@@ -26,7 +26,7 @@ def load_service_settings() -> None:
     env_file = ROOT / ".env"
     if env_file.is_file():
         load_dotenv(env_file)
-    for name in ("UPSTAGE_API_KEY", "UPSTAGE_MODEL", "SUPABASE_DB_URL", "TIMELY_APIKEY", "TYPESAFE_API_KEY", "TYPESAFE_MODEL"):
+    for name in ("UPSTAGE_API_KEY", "UPSTAGE_MODEL", "SUPABASE_DB_URL", "TIMELY_APIKEY", "TIMELY_API_KEY", "TYPESAFE_API_KEY", "TYPESAFE_MODEL"):
         if os.getenv(name):
             continue
         try:
@@ -53,7 +53,7 @@ def create_model() -> ChatUpstage:
 def create_jev_model() -> TypeSafeClassifier:
     """JEV 분류기를 같은 환경 변수 설정에서 만든다."""
     load_service_settings()
-    api_key = os.getenv("TIMELY_APIKEY") or os.getenv("TYPESAFE_API_KEY")
+    api_key = os.getenv("TIMELY_APIKEY") or os.getenv("TIMELY_API_KEY") or os.getenv("TYPESAFE_API_KEY")
     if not api_key:
         raise ValueError("TIMELY_APIKEY 환경 변수 또는 Streamlit Secrets 설정이 필요합니다.")
 
@@ -84,7 +84,7 @@ def classify_question(state: ChatState) -> dict:
             return {"intent": "강좌 문의", "followup_course_id": target, "selection_required": target is None}
     instructions = (ROOT / "prompts" / "classify_question.md").read_text(encoding="utf-8")
     load_service_settings()
-    if os.getenv("TIMELY_APIKEY") or os.getenv("TYPESAFE_API_KEY"):
+    if os.getenv("TIMELY_APIKEY") or os.getenv("TIMELY_API_KEY") or os.getenv("TYPESAFE_API_KEY"):
         response = create_jev_model().invoke({
             "state": {"question": question},
             "questions": {
