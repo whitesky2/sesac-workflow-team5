@@ -4,6 +4,7 @@ from nodes import (
     check_evidence,
     classify_question,
     compare_and_recommend,
+    course_notification,
     extract_conditions,
     guide_enrollment,
     no_matching_evidence,
@@ -18,6 +19,7 @@ builder = StateGraph(ChatState)
 
 # 2. 함수에 노드 이름을 붙여 등록한다.
 builder.add_node("질문 분류", classify_question)
+builder.add_node("course_notification", course_notification)
 builder.add_node("조건 추출", extract_conditions)
 builder.add_node("강좌 검색", search_courses)
 builder.add_node("근거 확인", check_evidence)
@@ -29,7 +31,7 @@ builder.add_node("문서 밖 질문 안내", outside_scope)
 # 3. 분류 결과에 따라 다음 노드를 선택한다.
 builder.add_edge(START, "질문 분류")
 intent_routes = {
-    "알림 등록": END,
+    "알림 등록": "course_notification",
     "강좌 문의": "조건 추출",
     "문서밖 질문 검색": "문서 밖 질문 안내",
 }
@@ -38,6 +40,7 @@ builder.add_conditional_edges(
     lambda state: state["intent"],
     intent_routes,
 )
+builder.add_edge("course_notification", END)
 builder.add_edge("조건 추출", "강좌 검색")
 search_routes = {
     "검색 완료": "근거 확인",

@@ -35,6 +35,7 @@ class ChatState(TypedDict):
     question: str  # 사용자가 입력한 질문
     intent: NotRequired[Literal["알림 등록", "강좌 문의", "문서밖 질문 검색"]]  # JEV 질문 분류 결과
     courses: NotRequired[list[dict[str, str]]]  # 검색된 강좌 목록
+    selected_course: NotRequired[dict[str, str]]  # 알림 등록 대상으로 선택한 강좌
     search_status: NotRequired[str]  # 검색 도구 연결 및 실행 상태
     called_tools: NotRequired[list[str]]  # 실제 호출한 팀 도구
     has_evidence: NotRequired[bool]  # 검색 결과로 조건에 맞는 강좌를 확인했는지 여부

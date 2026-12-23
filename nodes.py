@@ -12,9 +12,8 @@ from langchain_core.decisions import Choice
 from langchain_typesafe import TypeSafeClassifier
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from state import ChatState, EnrollmentGuide, RecommendedCourse
-from tools import REQUIRED_FIELDS, parse_course_file, search_courses as vector_search
-
+from state import ChatState, RecommendedCourse, EnrollmentGuide
+from tools import register_course_notification, REQUIRED_FIELDS, parse_course_file, search_courses as vector_search
 
 ROOT = Path(__file__).resolve().parent
 logger = logging.getLogger(__name__)
@@ -58,14 +57,20 @@ def create_model() -> ChatUpstage:
 
 def create_jev_model() -> TypeSafeClassifier:
     """JEV 분류기를 같은 환경 변수 설정에서 만든다."""
-    load_service_settings()
-    api_key = os.getenv("TYPESAFE_API_KEY")
+    env_file = ROOT / ".env"
+    if env_file.is_file():
+        load_dotenv(env_file)
+    api_key = os.getenv("TIMELY_API_KEY")
     if not api_key:
-        raise ValueError("TYPESAFE_API_KEY 환경 변수 또는 Streamlit Secrets 설정이 필요합니다.")
+        try:
+            api_key = st.secrets["TIMELY_API_KEY"]
+        except (KeyError, FileNotFoundError):
+            raise ValueError("TIMELY_API_KEY 환경 변수 또는 Streamlit Secrets 설정이 필요합니다.") from None
 
     return TypeSafeClassifier(
-        model=os.getenv("TYPESAFE_MODEL", "jev-latest"),
+        model="jev",
         api_key=api_key,
+        base_url="https://api.timelyrouter.ai"
     )
 
 
@@ -101,6 +106,38 @@ def classify_question(state: ChatState) -> dict[str, str]:
     return {"intent": intent}
 
 
+def course_notification(state: ChatState) -> dict[str, str]:
+    """선택된 강좌를 알림 등록 도구에 전달하고 결과를 답변으로 저장한다."""
+    course = state.get("selected_course")
+    if course is None:
+        courses = state.get("courses", [])
+        if len(courses) == 1:
+            course = courses[0]
+        elif len(courses) > 1:
+            return {"answer": "알림을 등록할 강좌를 이름이나 번호로 선택해 주세요."}
+        else:
+            return {"answer": "알림을 등록할 강좌를 찾지 못했어요. 강좌명이나 기관명을 알려 주세요."}
+
+    # 추천 결과처럼 실제 강좌가 course 키 안에 있는 상태도 받을 수 있다.
+    if isinstance(course.get("course"), dict):
+        course = course["course"]
+
+    course_number = course.get("course_number", course.get("id", course.get("번호")))
+    course_name = course.get("course_name", course.get("name", course.get("강좌명")))
+    enrol_period = course.get("enrol_period", course.get("enrol", course.get("접수기간")))
+    if not course_number or not course_name or not enrol_period:
+        return {"answer": "선택한 강좌의 번호, 강좌명 또는 접수 기간을 확인하지 못해 알림 등록을 보류했어요."}
+
+    try:
+        result = register_course_notification.invoke({
+            "course_number": int(course_number),
+            "course_name": course_name,
+            "enrol_period": enrol_period,
+        })
+    except (TypeError, ValueError):
+        return {"answer": "선택한 강좌의 번호나 접수 기간을 확인하지 못해 알림 등록을 보류했어요."}
+    return {"answer": result}
+
 def _parse_search_result(text: str) -> list[dict[str, str]]:
     if text.strip() == "조건에 맞는 강좌를 문서에서 찾지 못했습니다.":
         return []
@@ -119,7 +156,6 @@ def _parse_search_result(text: str) -> list[dict[str, str]]:
             raise ValueError("강좌 검색 도구의 응답 형식이 올바르지 않습니다.")
         courses.append(course)
     return courses
-
 
 def search_courses(state: ChatState) -> dict:
     """팀의 벡터 검색 도구를 호출하고 검색 결과를 State에 담는다."""
