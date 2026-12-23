@@ -1,3 +1,4 @@
+const courses = JSON.parse(document.getElementById("course-data").textContent);
 const el = id => document.getElementById(id);
 const byId = id => courses.find(c => c.id === Number(id));
 const baseDate = "2026-12-23";
