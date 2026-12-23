@@ -524,7 +524,7 @@ function showPage(home) {
   el("home-view").hidden=!home;
   el("chat-view").hidden=home;
   el("chat-composer").hidden=home;
-  el("page-title").textContent=home?"홈":"서울시 공공강좌 탐색 도우미";
+  el("page-title").textContent=home?"동네한수":"동네한수 상담";
   el("page-icon").innerHTML=icon(home?"home":"chat");
   el("home-nav").setAttribute("aria-current",home?"page":"false");
   if(home) el("history").querySelectorAll("[aria-current]").forEach(entry=>entry.removeAttribute("aria-current"));
@@ -573,7 +573,7 @@ function reply(content, steps, tools, course) {
 }
 function messageHtml(m) {
   if(m.role==="user") return '<article class="msg user" aria-label="내 질문"><p class="bubble">'+escapeText(m.text)+'</p></article>';
-  return '<article class="msg"><div class="speaker">'+clay(m.pose || "wave")+'탐색 도우미</div><div class="reply">'+m.html+'</div></article>';
+  return '<article class="msg"><div class="speaker">'+clay(m.pose || "wave")+'동네한수</div><div class="reply">'+m.html+'</div></article>';
 }
 function render() {
   const thread = el("thread");

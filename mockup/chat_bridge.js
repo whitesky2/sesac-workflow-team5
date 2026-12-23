@@ -4,7 +4,7 @@ export default function ({parentElement, data, setTriggerValue}) {
   const isNew = !frame;
   if (!frame) {
     frame = document.createElement("iframe");
-    frame.title = "동네배움 서울 강좌 상담";
+    frame.title = "동네한수 강좌 상담";
     frame.style.cssText = "display:block;border:0;width:100%;height:100dvh";
   }
   // 화면 코드가 바뀌었을 때만 다시 불러오고 일반 응답에서는 입력 상태를 유지한다.
