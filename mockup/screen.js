@@ -114,7 +114,12 @@ function connectHistory(sendEntry) {
   sendEntryToServer = sendEntry;
   const keys = [...new Set([...knownTurns.values(), ...pendingEntries].map(entry => entry.conversationId))];
   pendingEntries.unshift({operation:"restore", keys});
+  pendingEntries.push({operation:"check_notifications"});
   flushEntries();
+  window.setInterval(() => {
+    pendingEntries.push({operation:"check_notifications"});
+    flushEntries();
+  }, 30000);
 }
 
 async function flushEntries() {
@@ -125,8 +130,14 @@ async function flushEntries() {
   try {
     while (pendingEntries.length) {
       const entry = pendingEntries[0];
-      const labels = {save:"대화를 저장하고 있어요.", delete:"대화를 삭제하고 있어요.", restore:"지난 채팅을 불러오고 있어요."};
-      el("history-status").textContent = labels[entry.operation];
+      const labels = {
+        save:"대화를 저장하고 있어요.",
+        delete:"대화를 삭제하고 있어요.",
+        restore:"지난 채팅을 불러오고 있어요.",
+        register_notification:"신청 시작 알림을 등록하고 있어요.",
+        check_notifications:""
+      };
+      el("history-status").textContent = labels[entry.operation] || "";
       try {
         const rows = await sendEntryToServer(entry);
         if (entry.operation === "restore") {
@@ -143,7 +154,7 @@ async function flushEntries() {
           render();
         } else if (entry.operation === "delete") {
           removeChat(entry.conversationId);
-        } else if (pendingEntries.includes(entry)) {
+        } else if (entry.operation === "save" && pendingEntries.includes(entry)) {
           cacheEntry(entry, true);
         }
       } catch (error) {
@@ -191,6 +202,11 @@ function confirmRemoval(item) {
   dialog.returnValue = "cancel";
   el("delete-description").textContent = "‘" + item.title + "’의 질문과 답변을 모두 삭제합니다.";
   dialog.showModal();
+}
+
+function requestCourseNotification(courseId) {
+  pendingEntries.push({operation:"register_notification",course_id:Number(courseId)});
+  flushEntries();
 }
 
 function removeChat(id) {
@@ -434,7 +450,8 @@ function courseRows(list, offset=0, numbered=true, compact=false) {
           '<button class="ccard-mark'+(saved.has(c.id)?" on":"")+'" data-save="'+c.id+'" aria-pressed="'+saved.has(c.id)+'" aria-label="'+name+' 관심 강좌">'+icon("bookmark")+'</button>'+
         '</div>';
     const title='<button class="ccard-title" data-detail="'+c.id+'"><strong>'+(numbered?number+". ":"")+name+'</strong> '+source(c)+'</button>';
-    if(compact) return '<article class="ccard compact"><div class="ccard-body">'+head+title+'</div></article>';
+    if(compact) return '<article class="ccard compact"><div class="ccard-body">'+head+title+
+      '<button class="ccard-alert" data-alert="'+c.id+'">모집 시작 알림</button></div></article>';
     return '<article class="ccard">'+
       '<div class="ccard-body">'+
         head+
@@ -667,7 +684,7 @@ document.addEventListener("click",e=>{
     if(!el("home-view").hidden) startChat();
     turn(c.area+" "+c.name+" 자세히 알려줘");
   } else if(b.dataset.alert) {
-    const c=byId(b.dataset.alert);turn(c.name+" 모집 알림 확인해줘");
+    requestCourseNotification(b.dataset.alert);
   } else if(b.dataset.save) {
     const id=Number(b.dataset.save), remove=saved.has(id), c=byId(id);
     if(remove) saved.delete(id);else saved.add(id);

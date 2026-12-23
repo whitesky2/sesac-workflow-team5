@@ -11,6 +11,7 @@ import streamlit as st
 from dotenv import load_dotenv
 
 from chat_store import ChatStoreError, delete_conversation, load_history, save_turn
+from course_app.notifications import due_course_notifications, register_course_notification
 from tools import parse_course_file
 
 ROOT = Path(__file__).resolve().parent
@@ -46,11 +47,33 @@ def build_page(records: list[dict[str, str]]) -> str:
     return page.replace('id="course-data">[]', f'id="course-data">{course_json}', 1)
 
 
-def handle_history_request(db_url: str, request: dict) -> dict:
-    """화면에서 받은 문답의 저장 결과를 반환한다."""
+def handle_history_request(db_url: str, request: dict, records: list[dict[str, str]]) -> dict:
+    """화면에서 받은 대화 또는 신청 알림 요청을 처리한다."""
     reply = {"id": request.get("id")}
     try:
         entry = request["entry"]
+        if entry["operation"] == "register_notification":
+            record = next(row for row in records if int(row["번호"]) == int(entry["course_id"]))
+            course = {
+                "id": record["번호"],
+                "name": record["강좌명"],
+                "enrol": record["접수기간"],
+            }
+            added = register_course_notification(db_url, course)
+            reply["toast"] = (
+                f"{course['name']} 신청 시작 알림을 등록했어요."
+                if added else f"{course['name']} 신청 시작 알림이 이미 등록되어 있어요."
+            )
+            return reply
+        if entry["operation"] == "check_notifications":
+            reply["notifications"] = [
+                {
+                    "course_name": item["course_name"],
+                    "starts_at": item["starts_at"].isoformat(),
+                }
+                for item in due_course_notifications(db_url)
+            ]
+            return reply
         # 화면의 대화 번호를 DB 삭제 권한으로 쓰지 않도록 서버가 별도 번호를 발급한다.
         conversations = st.session_state.setdefault("conversation_ids", {})
         if entry["operation"] == "restore":
@@ -91,7 +114,8 @@ def main() -> None:
     if (ROOT / ".env").is_file():
         load_dotenv(ROOT / ".env", override=False)
     db_url = os.getenv("SUPABASE_DB_URL")
-    page = build_page(parse_course_file())
+    records = parse_course_file()
+    page = build_page(records)
     if not db_url:
         st.iframe(page, alt="동네배움 서울 강좌 상담")
         return
@@ -104,8 +128,19 @@ def main() -> None:
         key="course_chat", data={"page": page.replace("<body>", "<body data-log-turns>", 1), "reply": reply},
         on_request_change=lambda: None,
     )
+    if reply.get("id") and st.session_state.get("shown_notification_reply") != reply["id"]:
+        if reply.get("toast"):
+            st.toast(reply["toast"], icon="🔔", duration="long")
+        for item in reply.get("notifications", []):
+            st.toast(
+                f"{item['course_name']} 신청이 시작됐어요.",
+                icon="🔔",
+                duration="long",
+            )
+        if reply.get("toast") or reply.get("notifications"):
+            st.session_state.shown_notification_reply = reply["id"]
     if result.request and result.request.get("id") != reply.get("id"):
-        st.session_state.history_reply = handle_history_request(db_url, result.request)
+        st.session_state.history_reply = handle_history_request(db_url, result.request, records)
         st.rerun()
 
 
