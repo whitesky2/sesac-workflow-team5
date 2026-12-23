@@ -162,9 +162,20 @@ form:focus-within {outline:2px solid #5787ae;outline-offset:1px}
 .ccard-facts svg {width:15px;height:15px;flex:none;color:#7893a8}
 .ccard-enrol {display:flex;align-items:center;gap:6px;margin:2px 0 1px;padding:6px 8px;border-radius:9px;background:#eaf3fb;color:#1a4c74;font-size:12.5px;font-weight:600;white-space:nowrap}
 .ccard-enrol svg {width:15px;height:15px;flex:none}
+.ccard-actions {display:flex;flex-wrap:wrap;gap:7px;margin-top:3px}
+.ccard-actions > * {flex:1 1 auto}
+.ccard-apply {display:flex;align-items:center;justify-content:center;gap:6px;padding:9px 10px;border:1px solid #9bb6cc;border-radius:11px;background:#fff;color:var(--accent);font-size:14px;font-weight:600;text-decoration:none}
+.ccard-apply svg {width:16px;height:16px;flex:none}
+.ccard-apply:hover {background:#eaf3fb}
 .ccard-alert {display:flex;align-items:center;justify-content:center;gap:7px;padding:10px;border-radius:11px;background:var(--accent);color:#fff;font-size:14px;font-weight:600}
 .ccard-alert svg {width:16px;height:16px}
-.ccard-alert:hover {filter:brightness(1.08)}
+.ccard-alert[aria-pressed="true"] {background:#e3eff9;color:#174c75;border:1px solid #8baec8}
+.ccard-alert:enabled:hover {background:#1b527d;color:#fff}
+.ccard-alert[aria-pressed="true"]:enabled:hover {background:#c9dff1;color:#143e60}
+.ccard-alert:enabled:active {background:#143e60;color:#fff}
+.ccard-alert[aria-pressed="true"]:enabled:active {background:#b2cfe6;color:#143e60}
+.ccard-alert:disabled {background:#e1eaf1;color:#415b70;cursor:default}
+.dialog-actions .ccard-apply {padding:7px 10px}
 
 /* 새 대화 화면에 까는 강좌 카드 */
 .welcome-courses {width:100%;margin-top:20px;text-align:left}
@@ -210,6 +221,22 @@ form:focus-within {outline:2px solid #5787ae;outline-offset:1px}
 .history-row {display:flex;align-items:center}.history-row .history-entry {min-width:0;flex:1}.history-delete {font-size:13px;padding:8px 6px}
 #history-status {font-size:13px;line-height:1.5;margin:0 12px;color:#fff}
 #history-retry[hidden] {display:none}
+.course-search {margin:0 0 18px}
+.course-search label {display:block;font-size:14px;font-weight:650;margin-bottom:5px}
+.course-search form {padding:5px 7px 5px 12px}
+.course-search input {flex:1;min-width:0;border:0;background:transparent;color:var(--ink);padding:5px}
+.course-search button,.primary-action {background:var(--accent);color:white;border-radius:9px;padding:8px 13px;font-weight:650}
+#search-results {margin:0 0 18px}
+#search-results h3 {font-size:19px}
+#search-status,#chat-connection-note,#content-status {font-size:13px;color:var(--muted)}
+#chat-connection-note {text-align:center;margin-top:6px}
+#content-dialog {width:min(740px,94vw);max-height:85dvh;overflow:auto}
+#content-dialog .ccard-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+#content-dialog dl {margin:14px 0}
+.dialog-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.dialog-actions button:not(.ccard-alert) {border:1px solid #c8d1d9;border-radius:9px;padding:7px 10px;color:var(--accent);background:white}
+#action-status {position:fixed;right:20px;bottom:18px;z-index:10;background:#183a57;color:white;padding:10px 15px;border-radius:10px;max-width:min(360px,90vw)}
+.dialog-scroll {overflow:auto}
 </style>
 </head>
 <body>
@@ -224,12 +251,18 @@ form:focus-within {outline:2px solid #5787ae;outline-offset:1px}
 <div class="side-bottom"><button class="saved" id="saved"><span data-icon="bookmark"></span>관심 강좌 <span class="pill" id="saved-count">0</span></button></div></aside>
 <main><header class="top"><button class="mobile-menu" aria-label="신청 일정과 지난 채팅 열기" aria-expanded="false"><span data-icon="menu"></span></button><span id="page-icon" data-icon="home"></span><h1 id="page-title">홈</h1></header>
 <section id="home-view" class="scroller" aria-label="신청 일정 홈"><div class="home-content">
-<div class="home-heading"><div><h2>강좌 신청 달력</h2><p>광진구 예시 자료 · 2026. 12. 23. 기준</p></div><span class="clay wave" aria-hidden="true"></span></div>
+<div class="home-heading"><div><h2>강좌 신청 달력</h2><p id="source-date"></p></div><span class="clay wave" aria-hidden="true"></span></div>
+<section class="course-search" aria-label="강좌 검색">
+  <label for="course-query">강좌 검색</label>
+  <form id="course-search-form"><input id="course-query" type="search" maxlength="300" placeholder="강좌명이나 지역을 입력하세요" required><button type="submit">검색</button></form>
+  <p id="search-status" role="status"></p>
+</section>
+<section id="search-results" hidden aria-label="강좌 검색 결과"></section>
 <section class="month-panel" aria-labelledby="month-label"><div class="month-head"><h3 id="month-label"></h3><div class="month-nav"><button id="prev-month" aria-label="지난달"><span data-icon="left"></span></button><button id="next-month" aria-label="다음달"><span data-icon="right"></span></button></div></div><div id="schedule-key" aria-label="달력에 표시된 강좌와 접수 기간"></div><div id="calendar" class="month-grid"></div><div class="schedule-pager"><span id="schedule-count" aria-live="polite"></span><button id="schedule-prev" aria-label="앞 강좌 일정">이전 강좌</button><button id="schedule-next" aria-label="다음 강좌 일정">다음 강좌</button></div></section>
 <section id="day-summary" aria-live="polite"></section>
 </div></section>
 <section id="chat-view" hidden class="scroller" aria-label="상담 대화"><div id="thread" class="thread column" role="log" aria-live="polite"></div></section>
-<footer id="chat-composer" hidden class="composer"><div class="column"><form id="form"><input id="question" aria-label="메시지" autocomplete="off" placeholder="광진구 사는 28살이야 요가수업을 듣고싶어"><button class="send" aria-label="메시지 보내기"><span data-icon="send"></span></button></form></div></footer></main>
+<footer id="chat-composer" hidden class="composer"><div class="column"><form id="form"><input id="question" aria-label="메시지" autocomplete="off" placeholder="메시지를 입력하세요"><button class="send" aria-label="메시지 보내기"><span data-icon="send"></span></button></form><p id="chat-connection-note">상담 답변은 아직 연결되지 않았어요. 강좌 검색과 상세는 홈에서 이용해 주세요.</p></div></footer></main>
 </div>
 <dialog id="delete-dialog" aria-labelledby="delete-title">
   <h2 id="delete-title">대화를 삭제할까요?</h2>
@@ -238,6 +271,8 @@ form:focus-within {outline:2px solid #5787ae;outline-offset:1px}
   <button class="action" value="delete">삭제</button></form>
 </dialog>
 <dialog id="modal" aria-labelledby="saved-title"><div class="dialog-title"><h2 id="saved-title">관심 강좌</h2><button class="close" aria-label="닫기">✕</button></div><div id="saved-list"></div></dialog>
+<dialog id="content-dialog" aria-labelledby="content-title"><div class="dialog-title"><h2 id="content-title"></h2><button class="close" aria-label="닫기">✕</button></div><div id="content-body"></div><p id="content-status" role="status"></p></dialog>
+<div id="action-status" role="status" hidden></div>
 <template id="welcome">
   <div class="welcome">
     <span class="clay wave hero-clay" aria-hidden="true"></span>
@@ -250,5 +285,6 @@ form:focus-within {outline:2px solid #5787ae;outline-offset:1px}
   </div>
 </template>
 <script type="application/json" id="course-data">[]</script>
+<script type="application/json" id="today-data">null</script>
 <script src="screen.js"></script>
 </body></html>

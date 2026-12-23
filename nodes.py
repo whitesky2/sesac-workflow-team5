@@ -13,17 +13,11 @@ from langchain_typesafe import TypeSafeClassifier
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from state import ChatState, EnrollmentGuide, RecommendedCourse
-from tools import REQUIRED_FIELDS, parse_course_file, search_courses as vector_search
+from tools import DEFAULT_SOURCE, days_until_date, get_today_kst, parse_course_file, search_course_documents
 
 
 ROOT = Path(__file__).resolve().parent
 logger = logging.getLogger(__name__)
-SEOUL_DISTRICTS = (
-    "영등포구", "동대문구", "서대문구", "종로구", "중구", "용산구", "성동구",
-    "광진구", "중랑구", "성북구", "강북구", "도봉구", "노원구", "은평구",
-    "마포구", "양천구", "강서구", "구로구", "금천구", "동작구", "관악구",
-    "서초구", "강남구", "송파구", "강동구",
-)
 
 
 def load_service_settings() -> None:
@@ -32,7 +26,7 @@ def load_service_settings() -> None:
     env_file = ROOT / ".env"
     if env_file.is_file():
         load_dotenv(env_file)
-    for name in ("UPSTAGE_API_KEY", "UPSTAGE_MODEL", "SUPABASE_DB_URL", "TYPESAFE_API_KEY", "TYPESAFE_MODEL"):
+    for name in ("UPSTAGE_API_KEY", "UPSTAGE_MODEL", "SUPABASE_DB_URL", "TIMELY_APIKEY", "TYPESAFE_API_KEY", "TYPESAFE_MODEL"):
         if os.getenv(name):
             continue
         try:
@@ -59,9 +53,9 @@ def create_model() -> ChatUpstage:
 def create_jev_model() -> TypeSafeClassifier:
     """JEV 분류기를 같은 환경 변수 설정에서 만든다."""
     load_service_settings()
-    api_key = os.getenv("TYPESAFE_API_KEY")
+    api_key = os.getenv("TIMELY_APIKEY") or os.getenv("TYPESAFE_API_KEY")
     if not api_key:
-        raise ValueError("TYPESAFE_API_KEY 환경 변수 또는 Streamlit Secrets 설정이 필요합니다.")
+        raise ValueError("TIMELY_APIKEY 환경 변수 또는 Streamlit Secrets 설정이 필요합니다.")
 
     return TypeSafeClassifier(
         model=os.getenv("TYPESAFE_MODEL", "jev-latest"),
@@ -69,14 +63,28 @@ def create_jev_model() -> TypeSafeClassifier:
     )
 
 
-def classify_question(state: ChatState) -> dict[str, str]:
-    """같은 분류 기준을 사용해 조건부 엣지에서 사용할 intent를 반환한다."""
+def classify_question(state: ChatState) -> dict:
+    """질문을 읽고 분류 결과인 intent만 반환한다."""
     question = state["question"].strip()
     if not question:
         raise ValueError("질문을 입력해 주세요.")
+    # 채팅에서는 알림을 등록하지 않는다. 홈의 강좌별 버튼으로 안내한다.
+    if re.search(r"알림|알람", question) and not re.search(r"날씨|기온|음식점|자격증", question):
+        return {"intent": "알림 등록"}
+    previous = state.get("last_course_ids", [])
+    if previous:
+        ordinal = re.fullmatch(r"\s*(?:(\d+)\s*번(?:째)?|(첫|두|세|네|다섯|여섯)\s*번째)(?:로|요|를.*|\s*알려.*)?\s*", question)
+        if ordinal:
+            index = int(ordinal[1]) if ordinal[1] else {"첫": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6}[ordinal[2]]
+            return {"intent": "강좌 문의", "followup_course_id": previous[index - 1] if 1 <= index <= len(previous) else None,
+                    "selection_required": not 1 <= index <= len(previous)}
+        if re.search(r"이 강좌|그 강좌|이거|해당 강좌", question):
+            selected = state.get("selected_course_id")
+            target = selected if selected in previous else (previous[0] if len(previous) == 1 else None)
+            return {"intent": "강좌 문의", "followup_course_id": target, "selection_required": target is None}
     instructions = (ROOT / "prompts" / "classify_question.md").read_text(encoding="utf-8")
     load_service_settings()
-    if os.getenv("TYPESAFE_API_KEY"):
+    if os.getenv("TIMELY_APIKEY") or os.getenv("TYPESAFE_API_KEY"):
         response = create_jev_model().invoke({
             "state": {"question": question},
             "questions": {
@@ -101,65 +109,67 @@ def classify_question(state: ChatState) -> dict[str, str]:
     return {"intent": intent}
 
 
-def _parse_search_result(text: str) -> list[dict[str, str]]:
-    if text.strip() == "조건에 맞는 강좌를 문서에서 찾지 못했습니다.":
-        return []
-
-    courses = []
-    for block in text.strip().split("\n\n---\n\n"):
-        course = {}
-        for line in block.splitlines():
-            field, separator, value = line.partition(": ")
-            if not separator:
-                continue
-            course["source" if field == "출처" else field] = value
-        if not set(REQUIRED_FIELDS).issubset(course) or not re.fullmatch(
-            r"\[문단 [1-9]\d*\]", course.get("source", "")
-        ):
-            raise ValueError("강좌 검색 도구의 응답 형식이 올바르지 않습니다.")
-        courses.append(course)
-    return courses
-
-
 def search_courses(state: ChatState) -> dict:
-    """팀의 벡터 검색 도구를 호출하고 검색 결과를 State에 담는다."""
-    question = state["question"].strip()
-    named_district = next((name for name in SEOUL_DISTRICTS if name in question), None)
-    district = named_district or state["district"]
-    if district in SEOUL_DISTRICTS and district != "광진구":
-        return {
-            "courses": [], "called_tools": [], "search_status": "지역 자료 없음",
-            "answer": f"{district} 강좌 자료는 아직 수록되지 않았어요. 해당 구청의 공식 강좌 안내에서 확인해 주세요.",
-        }
+    """벡터 검색 결과를 원본 강좌와 연결하고 검색 실패 시 파일에서 찾는다."""
+    records = parse_course_file()
+    called = ["강좌 파일 읽기"]
+    indexed = {row["번호"]: {**row, "source": f"[문단 {i}]"}
+               for i, row in enumerate(records, 1)}
+    previous = state.get("last_course_ids", [])
+    if state.get("selection_required"):
+        return {"courses": [indexed[str(n)] for n in previous if str(n) in indexed],
+                "search_status": "선택 필요", "called_tools": called}
+    target = state.get("followup_course_id")
+    if target is not None:
+        course = indexed.get(str(target)) if target in previous else None
+        return {"courses": [course] if course else [], "search_status": "검색 완료", "called_tools": called}
 
-    load_service_settings()
-    if not os.getenv("SUPABASE_DB_URL"):
-        return {
-            "courses": [], "called_tools": [], "search_status": "검색 실패",
-            "answer": "강좌 검색에 필요한 데이터베이스 연결 설정을 확인해 주세요.",
-        }
+    question = state["question"]
+    districts = "종로구 중구 용산구 성동구 광진구 동대문구 중랑구 성북구 강북구 도봉구 노원구 은평구 서대문구 마포구 양천구 강서구 구로구 금천구 영등포구 동작구 관악구 서초구 강남구 송파구 강동구".split()
+    requested = next((district for district in districts if district in question), state.get("district", "광진구"))
+    if requested != "광진구":
+        return {"courses": [], "search_status": "검색 완료", "called_tools": called}
 
-    called_tools = []
-    try:
-        areas = {row["지역"] for row in parse_course_file()}
-        named_area = next((name for name in sorted(areas) if name in question), None)
-        if named_district and not named_area:
-            district = named_district
-        elif named_area:
-            district = named_area
-        # 벡터 저장소의 district는 자치구가 아닌 동 이름이다.
-        area_filter = district if district in areas else None
-        called_tools.append("강좌 검색 도구")
-        result = vector_search.invoke({"query": question, "district": area_filter, "limit": 3})
-        courses = _parse_search_result(result)
-    except Exception as error:
-        logger.warning("강좌 검색 실패: %s", type(error).__name__)
-        return {
-            "courses": [], "called_tools": called_tools, "search_status": "검색 실패",
-            "answer": "강좌 검색 자료를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.",
-        }
+    kind = (state.get("conditions", {}).get("course_type") or "").replace(" ", "")
+    areas = {row["지역"] for row in records}
+    exact_area = next((area for area in sorted(areas, key=len, reverse=True) if area in question), "")
+    area_name = "" if exact_area else next(
+        (re.sub(r"\d+", "", area) for area in areas if re.sub(r"\d+", "", area) in question), ""
+    )
+    today = None
+    if re.search(r"지금|현재|오늘", question) and re.search(r"접수|모집", question):
+        today = get_today_kst.invoke({})
+        called.append("오늘 날짜 계산")
 
-    return {"courses": courses, "district": district, "called_tools": called_tools, "search_status": "검색 완료"}
+    def matches(row: dict) -> bool:
+        name = row["강좌명"].replace(" ", "")
+        area_matches = (not exact_area or row["지역"] == exact_area) and (
+            not area_name or re.sub(r"\d+", "", row["지역"]) == area_name
+        )
+        period = row["접수기간"].split("~")
+        date_matches = not today or period[0] <= today <= period[-1]
+        return (not kind or kind in name) and area_matches and date_matches
+
+    numbers = []
+    if os.getenv("SUPABASE_DB_URL"):
+        called.append("강좌 유사도 검색")
+        try:
+            documents = search_course_documents(question, limit=20)
+            for document in documents:
+                meta = document.metadata
+                number = str(meta.get("course_number", ""))
+                if meta.get("source") == DEFAULT_SOURCE.name and number in indexed and matches(indexed[number]) and number not in numbers:
+                    numbers.append(number)
+        except Exception:
+            # 서비스 오류에 접속 정보가 포함될 수 있어 그대로 노출하지 않는다.
+            pass
+    # 정확히 일치하는 강좌 종류는 파일에서도 찾아 검색 누락을 줄인다.
+    if kind or not numbers:
+        for number, row in indexed.items():
+            if matches(row) and number not in numbers:
+                numbers.append(number)
+    return {"courses": [indexed[n] for n in numbers[:20]],
+            "search_status": "검색 완료", "called_tools": called}
 
 
 class EvidenceResult(BaseModel):
@@ -175,6 +185,8 @@ def check_evidence(state: ChatState) -> dict:
             "has_evidence": False,
             "evidence_reason": "검색된 강좌가 없어 질문에 답할 근거를 찾지 못했습니다.",
         }
+    if state.get("followup_course_id"):
+        return {"has_evidence": True, "evidence_reason": "직전 목록에서 선택한 강좌의 원본을 확인했어요."}
 
     instructions = (ROOT / "prompts" / "check_evidence.md").read_text(encoding="utf-8")
     response = create_model().invoke([
@@ -207,6 +219,8 @@ def extract_conditions(state: ChatState) -> dict:
     question = state["question"].strip()
     if not question:
         raise ValueError("질문을 입력해 주세요.")
+    if state.get("followup_course_id") or state.get("selection_required"):
+        return {"conditions": {"course_type": None, "days": None, "time": None, "budget": None}}
 
     instructions = (ROOT / "prompts" / "extract_conditions.md").read_text(encoding="utf-8")
     response = create_model().invoke([
@@ -379,10 +393,41 @@ def no_matching_evidence(state: ChatState) -> dict[str, str]:
     """강좌 관련 질문에 답할 근거가 부족할 때 안내문을 반환한다."""
     return {
         "answer": (
-            "조건에 충족하는 프로그램이 없습니다. "
+            "자료에서 질문에 답할 근거를 찾지 못했어요. "
             "검색 조건을 바꿔 보거나 해당 기관의 공식 강좌 안내 페이지에서 확인해 주세요."
         )
     }
+
+
+def show_course_results(state: ChatState) -> dict[str, str]:
+    """검색한 강좌를 화면에 표시할 안내문을 만든다."""
+    return {"answer": f"자료에서 관련 강좌 {len(state.get('courses', []))}개를 찾았어요."}
+
+
+def request_course_selection(state: ChatState) -> dict[str, str]:
+    """후속 질문의 대상이 모호하면 이전 목록에서 선택하도록 안내한다."""
+    return {"answer": "어느 강좌인지 아래 목록에서 확인하고 번호를 알려주세요."}
+
+
+def recruitment_guide(state: ChatState) -> dict:
+    """원본에 있는 접수 기간과 오늘 기준 날짜 안내를 표시한다."""
+    lines = []
+    for course in state.get("courses", [])[:5]:
+        start, end = course["접수기간"].split("~")
+        target = end if re.search(r"마감|언제까지", state["question"]) else start
+        remaining = days_until_date.invoke({"target_date": target})
+        lines.append(f"{course['강좌명']} {course['source']} · 접수 {start} ~ {end} · {remaining}")
+    courses = state.get("courses", [])[:5]
+    guides = guide_enrollment({"recommendations": [
+        {"course": course, "source": course["source"], "reason": ""} for course in courses
+    ]})["enrollment_guides"]
+    return {"answer": "\n".join(lines), "courses": courses, "enrollment_guides": guides,
+            "called_tools": [*state.get("called_tools", []), "날짜 계산", "공식 모집 공고 파일 읽기"]}
+
+
+def notification_in_chat(state: ChatState) -> dict[str, str]:
+    """알림은 강좌 카드의 버튼으로 등록하도록 안내한다."""
+    return {"answer": "원하는 강좌 카드의 ‘알림 추가’ 버튼을 눌러 주세요. 카드가 없다면 먼저 강좌를 검색해 주세요."}
 
 
 def outside_scope(state: ChatState) -> dict[str, str]:
