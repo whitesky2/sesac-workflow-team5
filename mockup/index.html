@@ -95,8 +95,8 @@ main:has(#home-view:not([hidden])) .top {display:none}
 .month-head {padding:16px 20px 10px}
 .month-head h3 {font-size:23px;letter-spacing:-.045em}
 .month-nav {display:flex;gap:4px}
-.month-nav button,.schedule-pager button {border:1px solid #cedbe5;border-radius:9px;background:white;min-width:40px;min-height:36px}
-.month-nav button:hover,.schedule-pager button:enabled:hover {background:#ecf5fd}
+.month-nav button,.schedule-pager button,#schedule-clear {border:1px solid #cedbe5;border-radius:9px;background:white;min-width:40px;min-height:36px}
+.month-nav button:hover,.schedule-pager button:enabled:hover,#schedule-clear:hover {background:#ecf5fd}
 #schedule-key {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:2px 20px 15px}
 #schedule-key:empty {padding:0}
 .lane-0 {--band:#deedff;--marker:#225c8c}
@@ -104,10 +104,13 @@ main:has(#home-view:not([hidden])) .top {display:none}
 .lane-2 {--band:#d9efeb;--marker:#245f58}
 .key-item {display:flex;align-items:center;gap:10px;text-align:left;min-width:0;padding:7px 10px;background:#f8fafc;border:1px solid #e3eaf0;border-radius:10px;line-height:1.4}
 .key-item:hover {background:var(--band)}
+.key-item[aria-pressed="true"] {background:var(--band);box-shadow:inset 0 0 0 2px var(--marker)}
 .lane-letter {background:var(--band);color:var(--marker);width:25px;height:27px;display:grid;place-items:center;border-radius:7px;flex:none;font-size:13px;font-weight:750}
 .key-item strong,.key-item small {display:block;overflow-wrap:anywhere}
 .key-item strong {font-size:14px}
 .key-item small {font-size:13px;font-variant-numeric:tabular-nums;color:#4c5f70;margin-top:2px}
+.schedule-filter:not([hidden]) {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 20px 10px;color:var(--accent);font-size:14px;font-weight:650}
+#schedule-clear {padding:3px 10px;white-space:nowrap}
 .month-grid,.range-week {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:#dce5ec}
 .week-label {padding:6px;text-align:center;color:#465e73;font-size:13px;font-weight:600;background:#eef4f8}
 .range-week {grid-column:1/-1;grid-template-rows:30px repeat(3,17px) 4px;isolation:isolate}
@@ -120,8 +123,11 @@ main:has(#home-view:not([hidden])) .top {display:none}
 .range-bar b {font-size:10px}.range-bar span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .range-bar:hover {background:var(--marker);color:white}
 .range-bar.begins {border-radius:8px 0 0 8px}.range-bar.ends {border-radius:0 8px 8px 0}.range-bar.begins.ends {border-radius:8px}
-.schedule-pager {border-top:1px solid var(--line);display:flex;align-items:center;gap:6px;padding:8px 16px;color:#425c70;font-size:13px}
-.schedule-pager span {margin-right:auto}.schedule-pager button {padding:3px 10px}.schedule-pager button:disabled {color:#748390;background:#f5f7f9;cursor:default}
+.schedule-pager {border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:8px 16px;color:#425c70;font-size:13px}
+.schedule-pager small {display:block;color:var(--muted);font-size:12px}
+.schedule-pager small:empty {display:none}
+.schedule-actions {display:flex;gap:6px;margin-left:auto}
+.schedule-pager button {padding:3px 10px;white-space:nowrap}.schedule-pager button:disabled {color:#748390;background:#f5f7f9;cursor:default}
 #day-summary {margin-top:22px}.day-head h3 {font-size:20px;letter-spacing:-.04em}
 .day-head button {color:var(--accent);font-size:14px;font-weight:650;padding:8px}
 .day-courses {display:grid;gap:6px;margin-top:8px}.day-courses .course {margin:0;display:flex;align-items:center;justify-content:space-between;gap:10px}.day-empty {margin-top:8px;color:var(--muted)}
@@ -143,6 +149,25 @@ form:focus-within {outline:2px solid #5787ae;outline-offset:1px}
 /* 강좌 목록: 사진 자리, 조건, 알림 버튼을 담아 가로로 늘어놓는 카드 */
 /* 카드가 들어간 답변은 폭을 넓게 써서 카드를 나란히 놓습니다. */
 .reply:has(.ccard-grid) {margin-left:0;max-width:100%}
+.answer-summary {margin:0 0 14px;padding:17px 18px;background:#edf6fc;border:1px solid #d5e6f2;border-radius:14px;color:#294b65}
+.answer-summary h3 {margin:0 0 5px;font-size:20px;letter-spacing:-.035em;color:#183d5b}
+.answer-summary>p {margin:0;color:#506a7f;font-size:14px;line-height:1.55}
+.answer-common {display:flex;flex-wrap:wrap;gap:7px 18px;margin-top:13px;font-size:13px}
+.answer-common span {display:flex;gap:6px;align-items:center}
+.answer-common b,.answer-fit b {color:#17496d}
+.answer-fit {margin:12px 0 0!important;padding:9px 11px;border-left:3px solid #5b9fc9;background:#f8fbfd;border-radius:0 8px 8px 0;color:#4b6579;font-size:13px}
+.answer-loading {max-width:640px;color:#294b65}
+.answer-loading>strong {font-size:15px;color:#183d5b}
+.answer-loading>p {margin:4px 0 10px;color:#687e90;font-size:13px}
+.loading-cards {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:12px}
+.loading-card {min-width:0;height:94px;padding:11px;border:1px solid #e1eaf0;border-radius:12px;background:#fff}
+.loading-card i,.loading-card b,.loading-card em {display:block;border-radius:8px;background:linear-gradient(100deg,#edf2f6 25%,#f8fafc 44%,#edf2f6 63%);background-size:220% 100%;animation:loading-shimmer 1.5s ease-in-out infinite}
+.loading-card i {width:35%;height:15px;margin-bottom:10px}
+.loading-card b {width:72%;height:10px;margin-bottom:8px}
+.loading-card em {width:94%;height:8px;margin-top:7px}
+.answer-loading .loading-tip {margin:12px 0 0;padding:9px 11px;border-radius:9px;background:#edf5fb;color:#597286;font-size:12px}
+@keyframes loading-shimmer {to {background-position:-220% 0}}
+@media(prefers-reduced-motion:reduce) {.loading-card i,.loading-card b,.loading-card em {animation:none}}
 .ccard-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin:12px 0 2px}
 .ccard {position:relative;display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 3px 12px #2347610f}
 .ccard:hover {border-color:#9cbcd4}
@@ -204,13 +229,16 @@ form:focus-within {outline:2px solid #5787ae;outline-offset:1px}
   .home-heading {margin-bottom:12px}.home-heading .clay {width:56px}.home-heading p {font-size:13px}
   .month-head {padding:10px 12px 7px}.month-head h3 {font-size:21px}
   #schedule-key {grid-template-columns:1fr;gap:0;padding:2px 12px 10px}
-  .key-item {border:0;background:white;min-height:36px;padding:4px 0;gap:7px}
+  .key-item {border:0;background:white;min-height:36px;padding:4px 6px;gap:7px}
   .key-item>span:last-child {display:flex;align-items:center;justify-content:space-between;gap:8px;flex:1}
   .key-item small {margin:0;flex:none}.lane-letter {width:22px;height:22px}
   .range-week {grid-template-rows:26px repeat(3,12px) 3px}
   .range-bar {padding:0 5px}.range-bar span {display:none}
+  .range-bar.course-range {gap:4px;padding:0 3px}
+  .range-bar.course-range span {display:block}
   .month-day {padding:2px 3px}.day-number {height:22px;min-width:22px}
   .schedule-pager {font-size:12px;padding:6px 9px}
+  .schedule-filter:not([hidden]) {padding:0 12px 8px;font-size:13px}
   #day-summary {margin-top:15px}.day-head {gap:4px}.day-head h3 {font-size:16px}.day-head button {padding:6px 0;font-size:13px}
   .day-courses .course {display:block}
   .welcome h2 {max-width:15ch;font-size:30px}
@@ -258,11 +286,35 @@ form:focus-within {outline:2px solid #5787ae;outline-offset:1px}
   <p id="search-status" role="status"></p>
 </section>
 <section id="search-results" hidden aria-label="강좌 검색 결과"></section>
-<section class="month-panel" aria-labelledby="month-label"><div class="month-head"><h3 id="month-label"></h3><div class="month-nav"><button id="prev-month" aria-label="지난달"><span data-icon="left"></span></button><button id="next-month" aria-label="다음달"><span data-icon="right"></span></button></div></div><div id="schedule-key" aria-label="달력에 표시된 강좌와 접수 기간"></div><div id="calendar" class="month-grid"></div><div class="schedule-pager"><span id="schedule-count" aria-live="polite"></span><button id="schedule-prev" aria-label="앞 강좌 일정">이전 강좌</button><button id="schedule-next" aria-label="다음 강좌 일정">다음 강좌</button></div></section>
+<section class="month-panel" aria-labelledby="month-label">
+  <div class="month-head">
+    <h3 id="month-label"></h3>
+    <div class="month-nav">
+      <button id="prev-month" aria-label="지난달"><span data-icon="left"></span></button>
+      <button id="next-month" aria-label="다음달"><span data-icon="right"></span></button>
+    </div>
+  </div>
+  <div id="schedule-key" role="group" aria-label="접수 기간별 강좌 그룹"></div>
+  <div id="schedule-filter" class="schedule-filter" hidden>
+    <span id="schedule-scope"></span>
+    <button type="button" id="schedule-clear">전체 보기</button>
+  </div>
+  <div id="calendar" class="month-grid"></div>
+  <div class="schedule-pager">
+    <div>
+      <span id="schedule-count" aria-live="polite"></span>
+      <small id="schedule-hint"></small>
+    </div>
+    <div class="schedule-actions">
+      <button type="button" id="schedule-prev">이전 목록</button>
+      <button type="button" id="schedule-next">다음 목록</button>
+    </div>
+  </div>
+</section>
 <section id="day-summary" aria-live="polite"></section>
 </div></section>
 <section id="chat-view" hidden class="scroller" aria-label="상담 대화"><div id="thread" class="thread column" role="log" aria-live="polite"></div></section>
-<footer id="chat-composer" hidden class="composer"><div class="column"><form id="form"><input id="question" aria-label="메시지" autocomplete="off" placeholder="메시지를 입력하세요"><button class="send" aria-label="메시지 보내기"><span data-icon="send"></span></button></form><p id="chat-connection-note">상담 답변은 아직 연결되지 않았어요. 강좌 검색과 상세는 홈에서 이용해 주세요.</p></div></footer></main>
+<footer id="chat-composer" hidden class="composer"><div class="column"><form id="form"><input id="question" aria-label="메시지" autocomplete="off" placeholder="메시지를 입력하세요"><button class="send" aria-label="메시지 보내기"><span data-icon="send"></span></button></form><p id="chat-connection-note">강좌 정보는 자료 기준이며, 접수 전 공식 안내를 확인해 주세요.</p></div></footer></main>
 </div>
 <dialog id="delete-dialog" aria-labelledby="delete-title">
   <h2 id="delete-title">대화를 삭제할까요?</h2>
