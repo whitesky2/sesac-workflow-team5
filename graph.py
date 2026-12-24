@@ -4,19 +4,15 @@ from langgraph.graph import END, START, StateGraph
 
 from nodes import (
     check_evidence,
-    cancel_notification_selection,
     classify_question,
     compare_and_recommend,
-    course_notification,
     extract_conditions,
     guide_enrollment,
-    inspect_recent_conversations,
     no_matching_evidence,
     notification_in_chat,
     outside_scope,
     recruitment_guide,
     request_course_selection,
-    resolve_notification_selection,
     search_courses,
     show_course_results,
 )
@@ -39,34 +35,18 @@ builder.add_node("모집·신청 안내", recruitment_guide)
 builder.add_node("추천 강좌 모집 안내", guide_enrollment)
 builder.add_node("강좌 선택 요청", request_course_selection)
 builder.add_node("채팅 알림 안내", notification_in_chat)
-builder.add_node("이전 대화 확인", inspect_recent_conversations)
-builder.add_node("알림 대상 선택", resolve_notification_selection)
-builder.add_node("알림 선택 취소", cancel_notification_selection)
-builder.add_node("course_notification", course_notification)
 
 # 3. 분류 결과에 따라 다음 노드를 선택한다.
 builder.add_edge(START, "질문 분류")
 intent_routes = {
     "강좌 문의": "조건 추출",
-    "알림 등록": "이전 대화 확인",
-    "알림 선택": "알림 대상 선택",
-    "알림 취소": "알림 선택 취소",
+    "알림 등록": "채팅 알림 안내",
     "문서밖 질문 검색": "문서 밖 질문 안내",
 }
 builder.add_conditional_edges(
     "질문 분류",
     lambda state: state["intent"],
     intent_routes,
-)
-builder.add_conditional_edges(
-    "이전 대화 확인",
-    lambda state: "등록" if state.get("selected_course") else "선택 요청",
-    {"등록": "course_notification", "선택 요청": "강좌 선택 요청"},
-)
-builder.add_conditional_edges(
-    "알림 대상 선택",
-    lambda state: "등록" if state.get("selected_course") else "대기",
-    {"등록": "course_notification", "대기": "강좌 선택 요청"},
 )
 builder.add_edge("조건 추출", "강좌 검색")
 search_routes = {
@@ -110,8 +90,6 @@ builder.add_edge("강좌 결과 표시", END)
 builder.add_edge("모집·신청 안내", END)
 builder.add_edge("강좌 선택 요청", END)
 builder.add_edge("채팅 알림 안내", END)
-builder.add_edge("course_notification", END)
-builder.add_edge("알림 선택 취소", END)
 
 # 4. 연결을 검사하고 실행 가능한 그래프로 만든다.
 graph = builder.compile()

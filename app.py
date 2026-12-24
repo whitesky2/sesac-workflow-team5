@@ -33,39 +33,10 @@ def run_chat(query: str, context: dict, records: list[dict[str, str]]) -> dict:
     selected = context.get("selected_course_id")
     if type(selected) is not int or selected not in previous:
         selected = None
-    raw_recent = context.get("recent_conversations", [])
-    recent = []
-    if isinstance(raw_recent, list):
-        for conversation in raw_recent[:3]:
-            if not isinstance(conversation, dict):
-                continue
-            messages = conversation.get("messages", [])
-            course_ids = conversation.get("course_ids", [])
-            if not isinstance(messages, list) or not isinstance(course_ids, list):
-                continue
-            safe_messages = []
-            for message in messages[:60]:
-                if (isinstance(message, dict) and message.get("role") in ("user", "assistant")
-                        and isinstance(message.get("text"), str)):
-                    safe_messages.append({"role": message["role"], "text": message["text"][:2000]})
-            safe_ids = list(dict.fromkeys(
-                n for n in course_ids if type(n) is int and n in available
-            ))[:30]
-            recent.append({"messages": safe_messages, "course_ids": safe_ids})
-    pending = context.get("notification_pending") is True
-    candidate_ids = context.get("notification_candidate_ids", [])
-    if not isinstance(candidate_ids, list):
-        candidate_ids = []
-    candidate_ids = list(dict.fromkeys(
-        n for n in candidate_ids if type(n) is int and n in available
-    ))[:30]
     result = {
         "gender": "선택 안 함", "age_group": "선택 안 함",
         "city": "서울특별시", "district": "광진구", "question": query,
         "last_course_ids": previous, "selected_course_id": selected,
-        "recent_conversations": recent,
-        "notification_pending": pending,
-        "notification_candidate_ids": candidate_ids,
     }
     visited = []
     for update in graph.stream(result.copy(), stream_mode="updates"):
@@ -76,7 +47,7 @@ def run_chat(query: str, context: dict, records: list[dict[str, str]]) -> dict:
     if "조건 비교·추천" in visited:
         ids = [int(item["course"]["번호"]) for item in recommendations]
         answer = result.get("recommendation_message", "")
-    elif any(node in visited for node in ("강좌 결과 표시", "모집·신청 안내", "강좌 선택 요청", "이전 대화 확인")):
+    elif any(node in visited for node in ("강좌 결과 표시", "모집·신청 안내", "강좌 선택 요청")):
         ids = [int(course["번호"]) for course in result.get("courses", [])]
         answer = result.get("answer", "")
     else:
@@ -86,10 +57,6 @@ def run_chat(query: str, context: dict, records: list[dict[str, str]]) -> dict:
         next_context = {"last_course_ids": ids, "selected_course_id": None}
     else:
         next_context = {"last_course_ids": previous, "selected_course_id": selected}
-    next_context.update({
-        "notification_pending": result.get("notification_pending", False),
-        "notification_candidate_ids": result.get("notification_candidate_ids", []),
-    })
     links = []
     for guide in result.get("enrollment_guides", []):
         details = [f"{guide['course_name']} {guide['source']}"]
