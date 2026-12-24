@@ -143,6 +143,25 @@ form:focus-within {outline:2px solid #5787ae;outline-offset:1px}
 /* 강좌 목록: 사진 자리, 조건, 알림 버튼을 담아 가로로 늘어놓는 카드 */
 /* 카드가 들어간 답변은 폭을 넓게 써서 카드를 나란히 놓습니다. */
 .reply:has(.ccard-grid) {margin-left:0;max-width:100%}
+.answer-summary {margin:0 0 14px;padding:17px 18px;background:#edf6fc;border:1px solid #d5e6f2;border-radius:14px;color:#294b65}
+.answer-summary h3 {margin:0 0 5px;font-size:20px;letter-spacing:-.035em;color:#183d5b}
+.answer-summary>p {margin:0;color:#506a7f;font-size:14px;line-height:1.55}
+.answer-common {display:flex;flex-wrap:wrap;gap:7px 18px;margin-top:13px;font-size:13px}
+.answer-common span {display:flex;gap:6px;align-items:center}
+.answer-common b,.answer-fit b {color:#17496d}
+.answer-fit {margin:12px 0 0!important;padding:9px 11px;border-left:3px solid #5b9fc9;background:#f8fbfd;border-radius:0 8px 8px 0;color:#4b6579;font-size:13px}
+.answer-loading {max-width:640px;color:#294b65}
+.answer-loading>strong {font-size:15px;color:#183d5b}
+.answer-loading>p {margin:4px 0 10px;color:#687e90;font-size:13px}
+.loading-cards {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:12px}
+.loading-card {min-width:0;height:94px;padding:11px;border:1px solid #e1eaf0;border-radius:12px;background:#fff}
+.loading-card i,.loading-card b,.loading-card em {display:block;border-radius:8px;background:linear-gradient(100deg,#edf2f6 25%,#f8fafc 44%,#edf2f6 63%);background-size:220% 100%;animation:loading-shimmer 1.5s ease-in-out infinite}
+.loading-card i {width:35%;height:15px;margin-bottom:10px}
+.loading-card b {width:72%;height:10px;margin-bottom:8px}
+.loading-card em {width:94%;height:8px;margin-top:7px}
+.answer-loading .loading-tip {margin:12px 0 0;padding:9px 11px;border-radius:9px;background:#edf5fb;color:#597286;font-size:12px}
+@keyframes loading-shimmer {to {background-position:-220% 0}}
+@media(prefers-reduced-motion:reduce) {.loading-card i,.loading-card b,.loading-card em {animation:none}}
 .ccard-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin:12px 0 2px}
 .ccard {position:relative;display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 3px 12px #2347610f}
 .ccard:hover {border-color:#9cbcd4}
@@ -262,7 +281,7 @@ form:focus-within {outline:2px solid #5787ae;outline-offset:1px}
 <section id="day-summary" aria-live="polite"></section>
 </div></section>
 <section id="chat-view" hidden class="scroller" aria-label="상담 대화"><div id="thread" class="thread column" role="log" aria-live="polite"></div></section>
-<footer id="chat-composer" hidden class="composer"><div class="column"><form id="form"><input id="question" aria-label="메시지" autocomplete="off" placeholder="메시지를 입력하세요"><button class="send" aria-label="메시지 보내기"><span data-icon="send"></span></button></form><p id="chat-connection-note">상담 답변은 아직 연결되지 않았어요. 강좌 검색과 상세는 홈에서 이용해 주세요.</p></div></footer></main>
+<footer id="chat-composer" hidden class="composer"><div class="column"><form id="form"><input id="question" aria-label="메시지" autocomplete="off" placeholder="메시지를 입력하세요"><button class="send" aria-label="메시지 보내기"><span data-icon="send"></span></button></form><p id="chat-connection-note">강좌 정보는 자료 기준이며, 접수 전 공식 안내를 확인해 주세요.</p></div></footer></main>
 </div>
 <dialog id="delete-dialog" aria-labelledby="delete-title">
   <h2 id="delete-title">대화를 삭제할까요?</h2>
