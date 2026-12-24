@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="980" viewBox="0 0 1800 980">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="9" markerHeight="9" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#789b66"/></marker><style>
+.box{fill:#fff;stroke:#dbe7df;stroke-width:2}.main{fill:#a9e969;stroke:#a9e969}.soft{fill:#eef6ef;stroke:#dbe7df}.alert{fill:#fff5e9;stroke:#f0ddc1}.line{fill:none;stroke:#789b66;stroke-width:3;marker-end:url(#arrow);stroke-linecap:round;stroke-linejoin:round}.branch{font:700 17px Arial,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;fill:#65776b}.label{font:700 22px Arial,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;fill:#20342a}.sub{font:400 16px Arial,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;fill:#64756b}.title{font:700 22px Arial,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;fill:#263a2f}.caption{font:700 16px Arial,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;fill:#52754b;letter-spacing:.5px}</style></defs>
+<rect width="1800" height="980" rx="26" fill="#f8faf8"/>
+<text x="60" y="58" class="caption">01 · 질문 분류</text>
+<rect class="soft" x="755" y="76" width="290" height="62" rx="18"/><text class="label" x="900" y="115" text-anchor="middle">START · 질문 입력</text>
+<path class="line" d="M900 138V166"/>
+<rect class="main" x="735" y="172" width="330" height="78" rx="18"/><text class="label" x="900" y="205" text-anchor="middle">질문 분류</text><text class="sub" x="900" y="232" text-anchor="middle">강좌 문의 · 알림 등록 · 문서 밖 질문</text>
+<path class="line" d="M735 210H245V286"/><text class="branch" x="420" y="198">문서 밖 질문</text>
+<path class="line" d="M900 250V286"/><text class="branch" x="916" y="276">알림 등록</text>
+<path class="line" d="M1065 210H1510V286"/><text class="branch" x="1260" y="198">새 강좌 문의</text>
+<rect class="alert" x="65" y="292" width="360" height="94" rx="16"/><text class="title" x="245" y="332" text-anchor="middle">문서 밖 질문 안내</text><text class="sub" x="245" y="360" text-anchor="middle">찾지 못한 정보와 확인처 안내</text>
+<rect class="soft" x="720" y="292" width="360" height="94" rx="16"/><text class="title" x="900" y="332" text-anchor="middle">채팅 알림 안내</text><text class="sub" x="900" y="360" text-anchor="middle">앱 내 관심 강좌 알림 요청</text>
+<rect class="box" x="1330" y="292" width="360" height="94" rx="16"/><text class="title" x="1510" y="332" text-anchor="middle">조건 추출 → 강좌 검색</text><text class="sub" x="1510" y="360" text-anchor="middle">지역 · 활동 · 시간 · 비용 등 검색</text>
+<text x="60" y="442" class="caption">02 · 검색 상태와 근거</text>
+<path class="line" d="M1510 386V448"/><text class="branch" x="1528" y="423">검색 완료</text>
+<path class="line" d="M1330 338H1205V493H1100"/><text class="branch" x="1135" y="476">선택 필요</text>
+<rect class="alert" x="720" y="496" width="380" height="94" rx="16"/><text class="title" x="910" y="536" text-anchor="middle">강좌 선택 요청</text><text class="sub" x="910" y="564" text-anchor="middle">후보를 제시하고 선택을 기다림</text>
+<rect class="main" x="1330" y="458" width="360" height="94" rx="16"/><text class="title" x="1510" y="498" text-anchor="middle">근거 확인</text><text class="sub" x="1510" y="526" text-anchor="middle">검색 결과가 질문에 답하는지 판단</text>
+<text x="60" y="637" class="caption">03 · 근거와 질문 목적에 맞는 답변 노드</text>
+<path class="line" d="M1510 552V638H245V670"/><text class="branch" x="330" y="625">근거 없음</text>
+<path class="line" d="M1510 552V638H670V670"/><text class="branch" x="580" y="625">검색 안내</text>
+<path class="line" d="M1510 552V638H1100V670"/><text class="branch" x="980" y="625">비교·추천</text>
+<path class="line" d="M1510 552V670"/><text class="branch" x="1528" y="625">모집·신청</text>
+<rect class="alert" x="65" y="676" width="360" height="100" rx="16"/><text class="title" x="245" y="716" text-anchor="middle">근거 없음 안내</text><text class="sub" x="245" y="744" text-anchor="middle">공식 확인처 안내</text>
+<rect class="box" x="490" y="676" width="360" height="100" rx="16"/><text class="title" x="670" y="716" text-anchor="middle">강좌 결과 표시</text><text class="sub" x="670" y="744" text-anchor="middle">검색 결과와 출처 문단</text>
+<rect class="soft" x="920" y="676" width="360" height="100" rx="16"/><text class="title" x="1100" y="716" text-anchor="middle">조건 비교·추천</text><text class="sub" x="1100" y="744" text-anchor="middle">시간 · 수강료 · 수준 비교</text>
+<rect class="box" x="1330" y="676" width="360" height="100" rx="16"/><text class="title" x="1510" y="716" text-anchor="middle">모집·신청 안내</text><text class="sub" x="1510" y="744" text-anchor="middle">모집 기간 · 신청 링크 안내</text>
+<path class="line" d="M1100 776V812"/><text class="branch" x="1118" y="801">추천 강좌 있음</text>
+<rect class="soft" x="920" y="820" width="360" height="88" rx="16"/><text class="title" x="1100" y="857" text-anchor="middle">추천 강좌 모집 안내</text><text class="sub" x="1100" y="884" text-anchor="middle">추천이 있을 때 이어서 안내</text>
+<text class="sub" x="900" y="950" text-anchor="middle">화면에는 답변과 근거 · 지난 노드 · 호출 도구를 함께 표시합니다.</text>
+</svg>
