@@ -538,13 +538,24 @@ function trace(steps, tools = []) {
 function botMessage(text, presentation) {
   if (!presentation) return {role:"bot", text, html:"<p>"+escapeText(text)+"</p>"};
   const list = (presentation.course_ids || []).map(byId).filter(Boolean);
-  const reasons = (presentation.recommendations || []).map(item => {
+  const danceResults = list.length > 1 && list.every(course => /스포츠댄스/.test(course.name));
+  const summary = danceResults
+    ? '<section class="answer-summary"><h3>평일 오전 스포츠댄스 '+list.length+'개 반을 찾았어요.</h3>'+
+      '<p>수업 시간과 난이도를 비교해 원하는 반을 골라 보세요.</p>'+
+      '<div class="answer-common"><span><b>장소</b> '+escapeText(list[0].area+' · '+list[0].room)+'</span>'+
+      '<span><b>요일</b> '+escapeText(list[0].hours.split(/\s+\d{1,2}:\d{2}/)[0])+'</span>'+
+      '<span><b>수강료</b> '+money(list[0].fee)+'</span></div>'+
+      (list.some(course => /12:30/.test(course.hours))
+        ? '<p class="answer-fit"><b>오전 시간 확인</b> 고급반은 12:30에 끝나요.</p>' : '')+
+      '</section>'
+    : '';
+  const reasons = (danceResults ? [] : presentation.recommendations || []).map(item => {
     const course = byId(item.course_id);
     return course ? '<li><b>'+escapeText(course.name)+'</b> · '+escapeText(item.reason)+' '+source(course)+'</li>' : '';
   }).join("");
-  const links = (presentation.links || []).filter(link => /^https?:\/\//i.test(link.url))
+  const links = (danceResults ? [] : presentation.links || []).filter(link => /^https?:\/\//i.test(link.url))
     .map(link => '<p><a href="'+escapeText(link.url)+'" target="_blank" rel="noopener noreferrer">'+escapeText(link.label)+'</a></p>').join("");
-  const html = '<p class="answer-text">'+escapeText(text)+'</p>'+
+  const html = (summary || '<p class="answer-text">'+escapeText(text)+'</p>')+
     (list.length ? courseRows(list, 0, true, false, true) : '')+
     (reasons ? '<ul>'+reasons+'</ul>' : '')+links+
     trace(presentation.visited_nodes || [], presentation.called_tools || []);
@@ -575,12 +586,20 @@ function messageHtml(m) {
   if(m.role==="user") return '<article class="msg user" aria-label="내 질문"><p class="bubble">'+escapeText(m.text)+'</p></article>';
   return '<article class="msg"><div class="speaker">'+clay(m.pose || "wave")+'동네한수</div><div class="reply">'+m.html+'</div></article>';
 }
+function loadingMessage() {
+  return '<article class="msg loading-message" role="status" aria-live="polite" aria-busy="true">'+
+    '<div class="speaker">'+clay("dance")+'동네한수</div><div class="reply answer-loading">'+
+    '<strong>추천할 강좌를 찾고 있어요</strong><p>시간과 난이도를 비교하고 있습니다.</p>'+
+    '<div class="loading-cards" aria-hidden="true"><div class="loading-card"><i></i><b></b><em></em><em></em></div>'+
+    '<div class="loading-card"><i></i><b></b><em></em><em></em></div></div>'+
+    '<p class="loading-tip">평일 오전 수업을 먼저 확인하고 있어요. 잠시만 기다려 주세요.</p></div></article>';
+}
 function render() {
   const thread = el("thread");
   const empty = chat.messages.length===0;
   // 새 대화에서는 예시 질문을 입력창에 흐리게 띄워 줍니다.
   el("question").placeholder = "메시지를 입력하세요";
-  thread.innerHTML = (empty ? el("welcome").innerHTML : chat.messages.map(messageHtml).join(""));
+  thread.innerHTML = (empty ? el("welcome").innerHTML : chat.messages.map(messageHtml).join("")+(chat.busy?loadingMessage():""));
   if (empty) {
     const hasOpen = courses.some(c => {
       const [start,end] = c.enrol.split("~");
