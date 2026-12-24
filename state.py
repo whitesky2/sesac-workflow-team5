@@ -33,7 +33,7 @@ class ChatState(TypedDict):
     city: str  # 시·도
     district: str  # 자치구
     question: str  # 사용자가 입력한 질문
-    intent: NotRequired[Literal["알림 등록", "알림 선택", "알림 취소", "강좌 문의", "문서밖 질문 검색"]]  # 질문 분류 결과
+    intent: NotRequired[Literal["알림 등록", "강좌 문의", "문서밖 질문 검색"]]  # JEV 질문 분류 결과
     courses: NotRequired[list[dict[str, str]]]  # 검색된 강좌 목록
     selected_course: NotRequired[dict[str, str]]  # 알림 등록 대상으로 선택한 강좌
     search_status: NotRequired[str]  # 검색 도구 연결 및 실행 상태
@@ -50,6 +50,3 @@ class ChatState(TypedDict):
     selection_required: NotRequired[bool]  # 여러 강좌 중 선택이 필요한지 여부
     called_tools: NotRequired[list[str]]  # 실제 호출한 팀 도구
     course_category: NotRequired[str | None]  # 원본 분류로 정규화한 질문의 강좌 분야
-    recent_conversations: NotRequired[list[dict]]  # 현재 브라우저가 전달한 최근 대화 최대 세 건
-    notification_pending: NotRequired[bool]  # 알림 대상 선택 대기 여부
-    notification_candidate_ids: NotRequired[list[int]]  # 알림 대상으로 고를 수 있는 강좌 번호
