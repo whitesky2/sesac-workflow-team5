@@ -60,6 +60,52 @@ def create_jev_model() -> TypeSafeClassifier:
     return TypeSafeClassifier(model="jev", api_key=api_key, base_url="https://api.timelyrouter.ai")  # 6일차와 같은 Jev
 
 
+def normalize_course_category(course_type: str | None) -> str | None:
+    """질문 표현을 원본 데이터의 고정 분류값으로 정규화한다."""
+    raw_type = (course_type or "").strip()
+    if not raw_type:
+        return None
+
+    categories = sorted({row["분류"] for row in parse_course_file()})
+    if raw_type in categories:
+        return raw_type
+
+    instructions = (ROOT / "prompts" / "normalize_course_category.md").read_text(encoding="utf-8")
+    criteria = {
+        category: f"질문의 강좌 종류 표현이 원본 분류 '{category}'에 해당하는 넓은 분야를 가리킨다."
+        for category in categories
+    }
+    no_filter = "분류 필터 없이 원문 검색"
+    criteria[no_filter] = "특정 강좌명이나 세부 종목을 묻거나, 원본 분류 중 하나로 확실히 연결할 수 없다."
+
+    try:
+        load_service_settings()
+        if os.getenv("TIMELY_APIKEY") or os.getenv("TIMELY_API_KEY") or os.getenv("TYPESAFE_API_KEY"):
+            response = create_jev_model().invoke({
+                "state": {"course_type": raw_type, "available_categories": categories},
+                "questions": {
+                    "category": Choice(instructions=instructions, criteria=criteria),
+                },
+            })
+            choice = response.answers["category"].choice
+        else:
+            response = create_model().invoke([
+                ("system", instructions),
+                ("human", json.dumps({
+                    "course_type": raw_type,
+                    "available_categories": categories,
+                    "allowed_choices": [*categories, no_filter],
+                }, ensure_ascii=False)),
+            ])
+            choice = response.content.strip().strip("\"'")
+    except Exception:
+        # 분류 모델을 사용할 수 없을 때 원문 벡터 검색은 계속할 수 있다.
+        logger.warning("강좌 분류 정규화에 실패해 분류 메타데이터 필터를 생략합니다.")
+        return None
+
+    return choice if choice in categories else None
+
+
 def classify_question(state: ChatState) -> dict:
     """질문을 읽고 분류 결과인 intent만 반환한다."""
     question = state["question"].strip()
@@ -128,6 +174,7 @@ def search_courses(state: ChatState) -> dict:
         return {"courses": [], "search_status": "검색 완료", "called_tools": called}
 
     kind = (state.get("conditions", {}).get("course_type") or "").replace(" ", "")
+    course_category = state.get("course_category")
     areas = {row["지역"] for row in records}
     exact_area = next((area for area in sorted(areas, key=len, reverse=True) if area in question), "")
     area_name = "" if exact_area else next(
@@ -138,24 +185,42 @@ def search_courses(state: ChatState) -> dict:
         today = get_today_kst.invoke({})
         called.append("오늘 날짜 계산")
 
-    def matches(row: dict) -> bool:
+    name_match_exists = bool(
+        kind and any(kind in row["강좌명"].replace(" ", "") for row in records)
+    )
+
+    def matches(row: dict, semantic_vector_result: bool = False) -> bool:
         name = row["강좌명"].replace(" ", "")
+        if not kind:
+            kind_matches = True
+        elif name_match_exists:
+            kind_matches = kind in name
+        elif course_category is not None:
+            kind_matches = row["분류"] == course_category
+        else:
+            # 정규화가 보류된 새 표현은 벡터 결과에 한해 의미 검색을 유지한다.
+            kind_matches = semantic_vector_result
         area_matches = (not exact_area or row["지역"] == exact_area) and (
             not area_name or re.sub(r"\d+", "", row["지역"]) == area_name
         )
         period = row["접수기간"].split("~")
         date_matches = not today or period[0] <= today <= period[-1]
-        return (not kind or kind in name) and area_matches and date_matches
+        return kind_matches and area_matches and date_matches
 
     numbers = []
     if os.getenv("SUPABASE_DB_URL"):
         called.append("강좌 유사도 검색")
         try:
-            documents = search_course_documents(question, limit=20)
+            documents = search_course_documents(
+                question,
+                district=requested,
+                category=course_category,
+                limit=20,
+            )
             for document in documents:
                 meta = document.metadata
                 number = str(meta.get("course_number", ""))
-                if meta.get("source") == DEFAULT_SOURCE.name and number in indexed and matches(indexed[number]) and number not in numbers:
+                if meta.get("source") == DEFAULT_SOURCE.name and number in indexed and matches(indexed[number], semantic_vector_result=True) and number not in numbers:
                     numbers.append(number)
         except Exception:
             # 서비스 오류에 접속 정보가 포함될 수 있어 그대로 노출하지 않는다.
@@ -217,7 +282,10 @@ def extract_conditions(state: ChatState) -> dict:
     if not question:
         raise ValueError("질문을 입력해 주세요.")
     if state.get("followup_course_id") or state.get("selection_required"):
-        return {"conditions": {"course_type": None, "days": None, "time": None, "budget": None}}
+        return {
+            "conditions": {"course_type": None, "days": None, "time": None, "budget": None},
+            "course_category": None,
+        }
 
     instructions = (ROOT / "prompts" / "extract_conditions.md").read_text(encoding="utf-8")
     response = create_model().invoke([
@@ -226,7 +294,10 @@ def extract_conditions(state: ChatState) -> dict:
     ])
     conditions = ConditionsResult.model_validate_json(response.content)
     # 이번 질문의 네 항목을 모두 반환해 이전 조건이 남지 않도록 한다.
-    return {"conditions": conditions.model_dump()}
+    return {
+        "conditions": conditions.model_dump(),
+        "course_category": normalize_course_category(conditions.course_type),
+    }
 
 
 class CourseChoice(BaseModel):

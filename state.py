@@ -49,3 +49,4 @@ class ChatState(TypedDict):
     followup_course_id: NotRequired[int | None]  # 후속 질문이 가리키는 강좌 번호
     selection_required: NotRequired[bool]  # 여러 강좌 중 선택이 필요한지 여부
     called_tools: NotRequired[list[str]]  # 실제 호출한 팀 도구
+    course_category: NotRequired[str | None]  # 원본 분류로 정규화한 질문의 강좌 분야
