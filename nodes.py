@@ -13,7 +13,11 @@ from langchain_typesafe import TypeSafeClassifier
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from state import ChatState, EnrollmentGuide, RecommendedCourse
-from tools import DEFAULT_SOURCE, days_until_date, get_today_kst, parse_course_file, search_course_documents
+from tools import (
+    DEFAULT_SOURCE, days_until_date, get_today_kst, parse_course_file,
+    register_course_notification as register_course_notification_tool,
+    search_course_documents,
+)
 
 
 ROOT = Path(__file__).resolve().parent
@@ -111,20 +115,27 @@ def classify_question(state: ChatState) -> dict:
     question = state["question"].strip()
     if not question:
         raise ValueError("질문을 입력해 주세요.")
-    # 채팅에서는 알림을 등록하지 않는다. 홈의 강좌별 버튼으로 안내한다.
+    pending = state.get("notification_pending") is True
+    if pending and re.search(r"취소|그만|아니요|아니오", question):
+        return {"intent": "알림 취소"}
+    if pending and not re.search(r"찾아|검색|추천|비교|다른 강좌|새로", question):
+        return {"intent": "알림 선택"}
+    clear_pending = pending
+    cleared = {"notification_pending": False, "notification_candidate_ids": []} if clear_pending else {}
     if re.search(r"알림|알람", question) and not re.search(r"날씨|기온|음식점|자격증", question):
-        return {"intent": "알림 등록"}
+        return {"intent": "알림 등록", **cleared}
     previous = state.get("last_course_ids", [])
     if previous:
         ordinal = re.fullmatch(r"\s*(?:(\d+)\s*번(?:째)?|(첫|두|세|네|다섯|여섯)\s*번째)(?:로|요|를.*|\s*알려.*)?\s*", question)
         if ordinal:
             index = int(ordinal[1]) if ordinal[1] else {"첫": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6}[ordinal[2]]
             return {"intent": "강좌 문의", "followup_course_id": previous[index - 1] if 1 <= index <= len(previous) else None,
-                    "selection_required": not 1 <= index <= len(previous)}
+                    "selection_required": not 1 <= index <= len(previous), **cleared}
         if re.search(r"이 강좌|그 강좌|이거|해당 강좌", question):
             selected = state.get("selected_course_id")
             target = selected if selected in previous else (previous[0] if len(previous) == 1 else None)
-            return {"intent": "강좌 문의", "followup_course_id": target, "selection_required": target is None}
+            return {"intent": "강좌 문의", "followup_course_id": target, "selection_required": target is None,
+                    **cleared}
     instructions = (ROOT / "prompts" / "classify_question.md").read_text(encoding="utf-8")
     load_service_settings()
     if os.getenv("TIMELY_APIKEY") or os.getenv("TIMELY_API_KEY") or os.getenv("TYPESAFE_API_KEY"):
@@ -149,7 +160,111 @@ def classify_question(state: ChatState) -> dict:
     allowed = ("알림 등록", "강좌 문의", "문서밖 질문 검색")
     if intent not in allowed:
         raise ValueError("질문 분류 결과가 정해진 세 가지 중 하나가 아닙니다. 다시 시도해 주세요.")
-    return {"intent": intent}
+    return {"intent": intent, **cleared}
+
+
+def inspect_recent_conversations(state: ChatState) -> dict:
+    """최근 대화에 나온 강좌를 원본 자료와 대조해 알림 후보를 정한다."""
+    records = parse_course_file()
+    indexed = {int(row["번호"]): {**row, "source": f"[문단 {index}]"}
+               for index, row in enumerate(records, start=1)}
+    candidates: list[int] = []
+    for conversation in state.get("recent_conversations", [])[:3]:
+        text = " ".join(message["text"] for message in conversation.get("messages", [])
+                        if isinstance(message, dict) and isinstance(message.get("text"), str))
+        conversation_ids = []
+        for number in conversation.get("course_ids", []):
+            if number in indexed and number not in conversation_ids:
+                conversation_ids.append(number)
+        # 카드가 표시되지 않은 답변도 원본 강좌명 전체 일치로만 후보에 포함한다.
+        for number, course in indexed.items():
+            name = course["강좌명"].strip()
+            if name and name in text and number not in conversation_ids:
+                conversation_ids.append(number)
+        for number in conversation_ids:
+            if number not in candidates:
+                candidates.append(number)
+    courses = [indexed[number] for number in candidates]
+    common = {"notification_candidate_ids": candidates, "notification_pending": True,
+              "courses": courses, "called_tools": ["강좌 파일 읽기"]}
+    normalized_question = re.sub(r"\s+", "", state["question"])
+    named_matches = [course for course in courses
+                     if re.sub(r"\s+", "", course["강좌명"]) in normalized_question]
+    if len(named_matches) == 1:
+        course = named_matches[0]
+        return {**common, "notification_pending": False, "selected_course": course,
+                "selected_course_id": int(course["번호"])}
+    if not courses:
+        return {**common, "answer": "어떤 프로그램을 알림 등록해 드릴까요?"}
+    if len(courses) == 1:
+        return {**common, "notification_pending": False, "selected_course": courses[0],
+                "selected_course_id": candidates[0]}
+    choices = "\n".join(f"{index}. {course['강좌명']}" for index, course in enumerate(courses, start=1))
+    return {**common, "answer": f"최근 대화에서 여러 프로그램을 찾았어요. 알림을 등록할 프로그램 번호를 알려주세요.\n{choices}"}
+
+
+def resolve_notification_selection(state: ChatState) -> dict:
+    """대기 중인 알림 후보에서 번호나 정확한 강좌명으로 하나를 선택한다."""
+    records = parse_course_file()
+    indexed = {int(row["번호"]): {**row, "source": f"[문단 {index}]"}
+               for index, row in enumerate(records, start=1)}
+    ids = [number for number in state.get("notification_candidate_ids", []) if number in indexed]
+    question = state["question"].strip()
+    match = re.fullmatch(
+        r"\s*(?:(\d+)\s*번(?:째)?|(첫|두|세|네|다섯|여섯)\s*번째)"
+        r"(?:\s*강좌)?\s*(?:으로|로|요|해줘|등록해줘)?"
+        r"\s*(?:알림|알람)?\s*(?:등록해줘|등록)?\s*", question
+    )
+    chosen = None
+    if match and ids:
+        ordinal = int(match[1]) if match[1] else {
+            "첫": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6,
+        }[match[2]]
+        if 1 <= ordinal <= len(ids):
+            chosen = ids[ordinal - 1]
+    if chosen is None:
+        normalized_question = re.sub(r"\s+", "", question)
+        named = [number for number in ids
+                 if re.sub(r"\s+", "", indexed[number]["강좌명"]) in normalized_question]
+        if len(named) == 1:
+            chosen = named[0]
+    if chosen is None and not ids:
+        normalized_question = re.sub(r"\s+", "", question)
+        named = [number for number, course in indexed.items()
+                 if re.sub(r"\s+", "", course["강좌명"]) in normalized_question]
+        if len(named) == 1:
+            chosen = named[0]
+    if chosen is not None:
+        return {"selected_course": indexed[chosen], "selected_course_id": chosen,
+                "notification_candidate_ids": [chosen], "notification_pending": False,
+                "courses": [indexed[chosen]], "called_tools": ["강좌 파일 읽기"]}
+    choices = "\n".join(f"{index}. {indexed[number]['강좌명']}" for index, number in enumerate(ids, start=1))
+    answer = (f"알림을 등록할 강좌 이름이나 번호를 알려주세요.\n{choices}" if ids else
+              "강좌명을 자료에서 찾지 못했어요. 강좌명이나 기관명을 알려주시거나 먼저 강좌를 검색해 주세요.")
+    return {"answer": answer, "notification_pending": bool(ids),
+            "notification_candidate_ids": ids, "courses": [indexed[number] for number in ids],
+            "called_tools": ["강좌 파일 읽기"]}
+
+
+def cancel_notification_selection(state: ChatState) -> dict:
+    """알림 대상 선택을 취소한다."""
+    return {"answer": "알림 등록을 취소했어요.", "notification_pending": False,
+            "notification_candidate_ids": [], "called_tools": []}
+
+
+def course_notification(state: ChatState) -> dict:
+    """선택한 원본 강좌 정보를 알림 등록 도구에 전달한다."""
+    course = state.get("selected_course")
+    if not course:
+        return {"answer": "알림 등록할 강좌 정보를 찾지 못했어요. 강좌명을 다시 알려주세요.",
+                "notification_pending": True, "called_tools": []}
+    result = register_course_notification_tool.invoke({
+        "course_number": int(course["번호"]),
+        "course_name": course["강좌명"],
+        "enrol_period": course["접수기간"],
+    })
+    return {"answer": str(result), "notification_pending": False,
+            "notification_candidate_ids": [], "called_tools": ["관심 강좌 알림 등록"]}
 
 
 def search_courses(state: ChatState) -> dict:
@@ -474,7 +589,7 @@ def show_course_results(state: ChatState) -> dict[str, str]:
 
 def request_course_selection(state: ChatState) -> dict[str, str]:
     """후속 질문의 대상이 모호하면 이전 목록에서 선택하도록 안내한다."""
-    return {"answer": "어느 강좌인지 아래 목록에서 확인하고 번호를 알려주세요."}
+    return {"answer": state.get("answer") or "어느 강좌인지 아래 목록에서 확인하고 번호를 알려주세요."}
 
 
 def recruitment_guide(state: ChatState) -> dict:

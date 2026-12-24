@@ -203,6 +203,8 @@ function appendStoredTurn(entry) {
   if (context) {
     item.lastCourseIds = context.last_course_ids || [];
     item.selectedCourseId = context.selected_course_id ?? null;
+    item.notificationPending = context.notification_pending === true;
+    item.notificationCandidateIds = context.notification_candidate_ids || [];
   }
   item.title = item.messages.find(m => m.role === "user")?.text || "강좌 상담";
 }
@@ -564,6 +566,8 @@ function finishChat(entry, response) {
   if (presentation) {
     target.lastCourseIds = presentation.context.last_course_ids || [];
     target.selectedCourseId = presentation.context.selected_course_id ?? null;
+    target.notificationPending = presentation.context.notification_pending === true;
+    target.notificationCandidateIds = presentation.context.notification_candidate_ids || [];
   }
   if (chat === target) render();
   recordTurn(entry.firstMessage, target);
@@ -614,7 +618,7 @@ function render() {
 }
 function newChat(id) {
   return {id,turnNumber:0,title:"강좌 상담",region:"",age:null,deferred:null,messages:[],pool:[],shown:[],selected:null,pending:"",
-    lastCourseIds:[],selectedCourseId:null,busy:false};
+    lastCourseIds:[],selectedCourseId:null,notificationPending:false,notificationCandidateIds:[],busy:false};
 }
 function startChat() {
   if(!chat || chat.messages.length) {
@@ -897,8 +901,30 @@ function turn(text) {
     finishChat({target:chat, firstMessage}, {answer:"상담 연결을 준비하고 있어요. 다시 보내 주세요."});
     return;
   }
-  pendingEntries.push({operation:"chat", query:text, target:chat, firstMessage,
-    context:{last_course_ids:chat.lastCourseIds, selected_course_id:chat.selectedCourseId}});
+  const context = {last_course_ids:chat.lastCourseIds, selected_course_id:chat.selectedCourseId,
+    notification_pending:chat.notificationPending, notification_candidate_ids:chat.notificationCandidateIds};
+  if (firstMessage === 0) {
+    const byConversation = new Map();
+    for (const entry of knownTurns.values()) {
+      if (entry.conversationId === chat.id) continue;
+      const previous = byConversation.get(entry.conversationId);
+      if (!previous || (entry.createdAt || 0) > (previous.createdAt || 0)) byConversation.set(entry.conversationId, entry);
+    }
+    context.recent_conversations = [...byConversation.values()]
+      .sort((a,b)=>(b.createdAt || 0)-(a.createdAt || 0))
+      .slice(0,3)
+      .map(latest => {
+        const turns = [...knownTurns.values()].filter(entry => entry.conversationId === latest.conversationId)
+          .sort((a,b)=>a.number-b.number);
+        const messages = turns.flatMap(entry => entry.messages || []).map(message => ({
+          role:message.role === "assistant" ? "assistant" : "user", text:String(message.text || "")
+        }));
+        const courseIds = [...new Set([...turns].reverse().flatMap(entry => (entry.messages || [])
+          .flatMap(message => message.presentation?.course_ids || [])))];
+        return {messages, course_ids:courseIds};
+      });
+  }
+  pendingEntries.push({operation:"chat", query:text, target:chat, firstMessage, context});
   flushEntries();
 }
 function showSaved() {

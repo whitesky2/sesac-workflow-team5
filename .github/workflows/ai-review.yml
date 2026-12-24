@@ -23,7 +23,7 @@ jobs:
       - name: GPT-6 Luna에 리뷰 요청
         run: python3 .github/scripts/ai_review.py
         env:
-          TIMELY_API_KEY: ${{ secrets.TIMELY_API_KEY }}
+          TIMELY_API_KEY: ${{ secrets.TIMELY_APIKEY }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
 
       - name: PR에 댓글 달기
